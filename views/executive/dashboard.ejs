@@ -1,0 +1,76 @@
+<%- include('../partials/executive-header', { title, active }) %>
+<%
+const pct = (a, b) => Number(b) > 0 ? Math.round((Number(a) / Number(b)) * 100) : 0;
+const sectionProgress = (section) => {
+  const closed = Number(section.requirement_verified || 0) + Number(section.money_paid || 0);
+  const total = Number(section.requirement_total || 0) + Number(section.money_total || 0);
+  return total ? Math.round((closed / total) * 100) : 0;
+};
+%>
+<div class="page-top dashboard-hero">
+  <div class="page-title">
+    <p class="eyebrow">Command center</p>
+    <h1>Executive Board</h1>
+    <p>Live compliance, collection, and section review status</p>
+  </div>
+  <div class="dashboard-actions">
+    <a class="btn" href="/executive/tasks">Add Task</a>
+    <a class="btn-outline" href="/executive/sections">Manage Sections</a>
+  </div>
+</div>
+
+<div class="metric-grid">
+  <div class="metric-card"><div class="metric-label">Collected Funds</div><div class="metric-value">PHP <%= Number(moneySummary.collected || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div></div>
+  <div class="metric-card"><div class="metric-label">Outstanding Balance</div><div class="metric-value">PHP <%= Number(moneySummary.outstanding || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div></div>
+  <div class="metric-card"><div class="metric-label">Pending Reviews</div><div class="metric-value"><%= topSummary.pending_reviews %></div></div>
+  <div class="metric-card"><div class="metric-label">Sections / Members</div><div class="metric-value"><%= topSummary.section_count %> / <%= topSummary.member_count %></div></div>
+</div>
+
+<form class="panel pad dashboard-quick-add" action="/executive/actions" method="POST">
+  <input type="hidden" name="action" value="add_requirement">
+  <input type="hidden" name="requirement_type" value="requirement">
+  <input type="hidden" name="return_to" value="dashboard">
+  <input type="hidden" name="amount" value="0">
+  <div class="quick-add-copy">
+    <span>Quick Deploy</span>
+    <strong>Send a requirement to all active sections.</strong>
+  </div>
+  <div><label>Requirement</label><input type="text" name="requirement_name" placeholder="Student profile update" required></div>
+  <div><label>Due Date</label><input type="date" name="due_date"></div>
+  <button class="btn" type="submit">Deploy</button>
+</form>
+
+<section class="dashboard-section-monitor">
+  <div class="section-monitor-head">
+    <div>
+      <p class="eyebrow">Section health</p>
+      <h2>Compliance Monitoring</h2>
+    </div>
+    <a class="btn-outline small" href="/executive/sections">View All Sections</a>
+  </div>
+  <div class="dashboard-section-grid">
+    <% sections.forEach((section) => { const pay = pct(section.money_paid, section.money_total); const req = pct(section.requirement_verified, section.requirement_total); const overall = sectionProgress(section); %>
+      <article class="dashboard-section-card">
+        <div class="dashboard-section-top">
+          <div>
+            <span><%= section.representative %></span>
+            <h3><%= section.section_name %></h3>
+          </div>
+          <span class="badge <%= Number(section.pending_reviews) > 0 ? 'yellow' : 'green' %>"><%= section.pending_reviews %> pending</span>
+        </div>
+        <div class="dashboard-section-progress">
+          <strong><%= overall %>% complete</strong>
+          <div class="progress wide"><span style="width:<%= overall %>%"></span></div>
+        </div>
+        <div class="dashboard-section-stats">
+          <div><span>Members</span><strong><%= section.member_count %></strong></div>
+          <div><span>Requirements</span><strong><%= req %>%</strong></div>
+          <div><span>Payments</span><strong><%= pay %>%</strong></div>
+          <div><span>Outstanding</span><strong>PHP <%= Number(section.unpaid_balance || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></strong></div>
+        </div>
+        <a class="btn small" href="/representative/section-detail?id=<%= section.id %>">Open Section</a>
+      </article>
+    <% }) %>
+  </div>
+</section>
+<%- include('../partials/app-footer') %>

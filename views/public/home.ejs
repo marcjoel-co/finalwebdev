@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= title %> | Student Organization Clearance</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/public/node.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body class="public-body">
+  <% const pct = (a, b) => Number(b) > 0 ? Math.round((Number(a) / Number(b)) * 100) : 0; %>
+  <% const clearedPercent = pct(summary.cleared_count, summary.member_count); %>
+
+  <header class="public-nav">
+    <a class="public-brand" href="/">SyncClear</a>
+    <nav>
+      <a href="#accomplishments">Accomplishments</a>
+      <a href="#events">Events</a>
+      <a href="#sections">Sections</a>
+      <a class="public-login" href="<%= user ? dashboardUrl : '/login' %>"><%= user ? 'Open Dashboard' : 'Student Login' %></a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="public-hero">
+      <div class="public-hero-copy">
+        <p class="public-kicker">Student organization clearance tracking</p>
+        <h1>Proof of progress, visible before students sign in.</h1>
+        <p class="public-lede">SyncClear gives members, representatives, and executives one place to track requirements, payments, fines, and clearance progress.</p>
+        <div class="public-actions">
+          <a class="btn" href="<%= user ? dashboardUrl : '/login' %>"><%= user ? 'Open Dashboard' : 'Login as Student' %></a>
+          <a class="btn-outline" href="#accomplishments">View Accomplishments</a>
+        </div>
+      </div>
+
+      <div class="public-visual" aria-label="SyncClear accomplishment overview">
+        <div class="visual-top">
+          <span>Live Clearance Overview</span>
+          <strong><%= clearedPercent %>%</strong>
+        </div>
+        <div class="visual-ring" style="--progress:<%= clearedPercent %>%">
+          <div>
+            <strong><%= summary.cleared_count || 0 %></strong>
+            <span>cleared members</span>
+          </div>
+        </div>
+        <div class="visual-bars">
+          <% sections.slice(0, 4).forEach((section) => { const progress = pct(Number(section.requirement_verified) + Number(section.money_paid), Number(section.requirement_total) + Number(section.money_total)); %>
+            <div>
+              <span><%= section.section_name %></span>
+              <div><i style="width:<%= progress %>%"></i></div>
+              <strong><%= progress %>%</strong>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+    </section>
+
+    <section class="public-section" id="accomplishments">
+      <div class="public-section-head">
+        <h2>Accomplishments</h2>
+        <p>Published updates from the organization plus live clearance records.</p>
+      </div>
+      <% if (accomplishments.length) { %>
+        <div class="public-content-grid">
+          <% accomplishments.forEach((item) => { %>
+            <article>
+              <div>
+                <span><%= item.scope === 'students' ? 'Students only' : 'Public' %></span>
+                <h3><%= item.title %></h3>
+                <p><%= item.body %></p>
+              </div>
+              <% if (item.metric_value || item.metric_label) { %>
+                <div>
+                  <strong><%= item.metric_value || '' %></strong>
+                  <small><%= item.metric_label || '' %></small>
+                </div>
+              <% } %>
+            </article>
+          <% }) %>
+        </div>
+      <% } %>
+      <div class="public-stat-grid">
+        <article>
+          <span>Cleared Members</span>
+          <strong><%= summary.cleared_count || 0 %></strong>
+          <p><%= clearedPercent %>% of tracked members have completed assigned tasks.</p>
+        </article>
+        <article>
+          <span>Active Members</span>
+          <strong><%= summary.member_count || 0 %></strong>
+          <p>Students, representatives, and executives assigned to sections.</p>
+        </article>
+        <article>
+          <span>Sections</span>
+          <strong><%= summary.section_count || 0 %></strong>
+          <p>Class sections monitored through SyncClear.</p>
+        </article>
+        <article>
+          <span>Collected Funds</span>
+          <strong>PHP <%= Number(summary.collected_funds || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) %></strong>
+          <p>Payments and fines marked paid by authorized reviewers.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="public-section" id="events">
+      <div class="public-section-head">
+        <h2>Events</h2>
+        <p>Upcoming organization events and activities.</p>
+      </div>
+      <div class="public-event-list">
+        <% events.forEach((event) => { %>
+          <article>
+            <time datetime="<%= event.starts_at.toISOString ? event.starts_at.toISOString() : event.starts_at %>">
+              <strong><%= new Date(event.starts_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) %></strong>
+              <span><%= new Date(event.starts_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></span>
+            </time>
+            <div>
+              <span><%= event.scope === 'students' ? 'Students only' : 'Public' %></span>
+              <h3><%= event.title %></h3>
+              <% if (event.description) { %><p><%= event.description %></p><% } %>
+              <% if (event.location) { %><small><%= event.location %></small><% } %>
+            </div>
+            <% if (event.registration_url) { %>
+              <a class="btn-outline small" href="<%= event.registration_url %>" target="_blank" rel="noreferrer"><%= event.registration_required ? 'Register' : 'Details' %></a>
+            <% } else if (event.registration_required) { %>
+              <b class="badge yellow">Register</b>
+            <% } %>
+          </article>
+        <% }) %>
+        <% if (!events.length) { %>
+          <article><div><h3>No upcoming events</h3><p>Events appear here once executives publish them.</p></div></article>
+        <% } %>
+      </div>
+    </section>
+
+    <section class="public-section" id="sections">
+      <div class="public-section-head">
+        <h2>Section Progress</h2>
+        <p>A public snapshot of completion progress by section.</p>
+      </div>
+      <div class="public-section-list">
+        <% sections.forEach((section) => { const progress = pct(Number(section.requirement_verified) + Number(section.money_paid), Number(section.requirement_total) + Number(section.money_total)); %>
+          <article>
+            <div>
+              <strong><%= section.section_name %></strong>
+              <span><%= section.member_count %> members</span>
+            </div>
+            <div class="public-progress"><i style="width:<%= progress %>%"></i></div>
+            <b><%= progress %>%</b>
+          </article>
+        <% }) %>
+        <% if (!sections.length) { %>
+          <article><div><strong>No sections yet</strong><span>Progress appears here once the organization adds sections.</span></div></article>
+        <% } %>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

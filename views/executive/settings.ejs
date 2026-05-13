@@ -1,0 +1,48 @@
+<%- include('../partials/executive-header', { title, active }) %>
+<div class="page-top"><div class="page-title"><h1>Settings</h1><p>Create representatives and executives.</p></div></div>
+<section class="panel pad">
+  <form class="form-grid" action="/executive/actions" method="POST">
+    <input type="hidden" name="action" value="add_user">
+    <input type="hidden" name="return_to" value="settings">
+    <div><label>Name</label><input type="text" name="full_name" required></div>
+    <div><label>Student ID</label><input type="text" name="student_id"></div>
+    <div><label>Email</label><input type="email" name="email" required></div>
+    <div><label>Password</label><input type="password" name="password" required></div>
+    <div><label>Role</label><select name="role"><option value="representative">Representative</option><option value="executive">Executive</option><option value="student">Student</option></select></div>
+    <div><label>Section</label><select name="section_id" required><% sections.forEach((s) => { %><option value="<%= s.id %>"><%= s.section_name %></option><% }) %></select></div>
+    <button class="btn" type="submit">Create Account</button>
+  </form>
+</section>
+<section class="panel">
+  <h2 class="panel-title">Accounts</h2>
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Section</th><th>Elevate</th></tr></thead>
+    <tbody>
+      <% users.forEach((account) => { %>
+        <tr>
+          <td><%= account.full_name %><br><span class="muted"><%= account.student_id || '' %></span></td>
+          <td><%= account.email %></td>
+          <td><span class="badge yellow"><%= account.role %></span></td>
+          <td><%= account.section_name %></td>
+          <td>
+            <form class="inline-row-form" action="/executive/actions" method="POST">
+              <input type="hidden" name="action" value="elevate_user">
+              <input type="hidden" name="user_id" value="<%= account.id %>">
+              <select name="role" required>
+                <option value="representative">Representative</option>
+                <option value="executive">Executive</option>
+              </select>
+              <select name="section_id" required>
+                <% sections.forEach((section) => { %>
+                  <option value="<%= section.id %>" <%= Number(account.section_id) === Number(section.id) ? 'selected' : '' %>><%= section.section_name %></option>
+                <% }) %>
+              </select>
+              <button class="btn small" type="submit">Apply</button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</section>
+<%- include('../partials/app-footer') %>
