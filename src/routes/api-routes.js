@@ -2,8 +2,32 @@ import express from 'express';
 import { query, transaction } from '../config/db.js';
 import { isExecutive, representativeRoles, requireRole } from '../middleware/auth.js';
 import { syncUserClearance } from '../services/clearance-service.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { execFile } from 'child_process';
 
 const router = express.Router();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+router.get('/php-status', async (req, res) => {
+  const phpInitPath = path.join(__dirname, '..', 'php', 'init.php');
+
+  execFile('php', [phpInitPath, '--json'], { timeout: 5000 }, (error, stdout, stderr) => {
+    if (error) {
+      const message = stderr?.toString?.() || error.message || 'PHP status unavailable.';
+      return res.status(500).json({ success: false, message });
+    }
+
+    try {
+      const data = JSON.parse(String(stdout || ''));
+      return res.json({ success: true, data });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Invalid PHP status response.' });
+    }
+  });
+});
 
 router.get('/students/list', requireRole(representativeRoles), async (req, res, next) => {
   try {

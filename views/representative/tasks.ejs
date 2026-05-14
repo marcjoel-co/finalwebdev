@@ -55,9 +55,16 @@ const counts = tasks.reduce((total, task) => {
       <article class="rep-review-card">
         <div class="rep-review-main">
           <div class="rep-review-student">
-            <span class="review-avatar"><%= task.full_name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'SC' %></span>
+            <span class="review-avatar">
+              <% const taskAvatar = task.profile_avatar_path ? `/${task.profile_avatar_path}` : null; %>
+              <% if (taskAvatar) { %>
+                <img src="<%= taskAvatar %>" alt="" onerror="this.style.display='none';" onload="this.nextElementSibling.style.display='none';">
+              <% } %>
+              <strong><%= task.full_name.split(/\\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'SC' %></strong>
+            </span>
             <div>
-              <strong><%= task.full_name %></strong>
+              <strong><a class="rep-review-profile-name" href="/account/profile/<%= task.student_user_id %>" target="_blank" rel="noopener"><%= task.full_name %></a></strong>
+              <a class="rep-review-profile-link" href="/account/profile/<%= task.student_user_id %>" target="_blank" rel="noopener">View profile</a>
               <span><%= task.student_id || 'No ID' %> · <%= task.role %></span>
             </div>
           </div>

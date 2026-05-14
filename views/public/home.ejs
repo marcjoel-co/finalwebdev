@@ -3,160 +3,185 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= title %> | Student Organization Clearance</title>
-  <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/public/node.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <title>SyncClear - Student Organization Clearance Platform</title>
+  <!-- Bootstrap CSS Framework -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="/css/landing.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body class="public-body">
-  <% const pct = (a, b) => Number(b) > 0 ? Math.round((Number(a) / Number(b)) * 100) : 0; %>
-  <% const clearedPercent = pct(summary.cleared_count, summary.member_count); %>
-
   <header class="public-nav">
-    <a class="public-brand" href="/">SyncClear</a>
-    <nav>
-      <a href="#accomplishments">Accomplishments</a>
-      <a href="#events">Events</a>
-      <a href="#sections">Sections</a>
-      <a class="public-login" href="<%= user ? dashboardUrl : '/login' %>"><%= user ? 'Open Dashboard' : 'Student Login' %></a>
+    <a class="public-brand" href="/">
+      <div class="brand-logo">SC</div>
+      <span>SyncClear</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#about" class="nav-link">About</a>
+      <a class="btn-login" href="/login">Login</a>
     </nav>
   </header>
 
   <main>
-    <section class="public-hero">
-      <div class="public-hero-copy">
-        <p class="public-kicker">Student organization clearance tracking</p>
-        <h1>Proof of progress, visible before students sign in.</h1>
-        <p class="public-lede">SyncClear gives members, representatives, and executives one place to track requirements, payments, fines, and clearance progress.</p>
-        <div class="public-actions">
-          <a class="btn" href="<%= user ? dashboardUrl : '/login' %>"><%= user ? 'Open Dashboard' : 'Login as Student' %></a>
-          <a class="btn-outline" href="#accomplishments">View Accomplishments</a>
-        </div>
-      </div>
-
-      <div class="public-visual" aria-label="SyncClear accomplishment overview">
-        <div class="visual-top">
-          <span>Live Clearance Overview</span>
-          <strong><%= clearedPercent %>%</strong>
-        </div>
-        <div class="visual-ring" style="--progress:<%= clearedPercent %>%">
-          <div>
-            <strong><%= summary.cleared_count || 0 %></strong>
-            <span>cleared members</span>
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="hero-content">
+        <div class="hero-copy">
+          <h1 class="hero-title">Streamline Your <strong>Clearance Process</strong></h1>
+          <p class="hero-subtitle">A modern platform designed for students, representatives, and executives to manage organization clearance with transparency and efficiency.</p>
+          <div class="hero-buttons">
+            <a class="btn-primary" href="/login">Get Started</a>
           </div>
         </div>
-        <div class="visual-bars">
-          <% sections.slice(0, 4).forEach((section) => { const progress = pct(Number(section.requirement_verified) + Number(section.money_paid), Number(section.requirement_total) + Number(section.money_total)); %>
-            <div>
-              <span><%= section.section_name %></span>
-              <div><i style="width:<%= progress %>%"></i></div>
-              <strong><%= progress %>%</strong>
-            </div>
-          <% }) %>
+
+        <div class="hero-mv" aria-label="Organization mission and vision">
+          <div class="hero-mv-card">
+            <h2>Mission</h2>
+            <ul>
+              <li>This organization mission statement goes here.</li>
+            </ul>
+          </div>
+          <div class="hero-mv-card">
+            <h2>Vision</h2>
+            <ul>
+              <li>This organization vision statement goes here.</li>
+            </ul>
+          </div>
         </div>
       </div>
-    </section>
-
-    <section class="public-section" id="accomplishments">
-      <div class="public-section-head">
-        <h2>Accomplishments</h2>
-        <p>Published updates from the organization plus live clearance records.</p>
+      <div class="announcements-section-header">
+        <p class="eyebrow">Featured Events & Announcements</p>
+        <h2>Recent Organization Activities</h2>
       </div>
-      <% if (accomplishments.length) { %>
-        <div class="public-content-grid">
-          <% accomplishments.forEach((item) => { %>
-            <article>
-              <div>
-                <span><%= item.scope === 'students' ? 'Students only' : 'Public' %></span>
-                <h3><%= item.title %></h3>
-                <p><%= item.body %></p>
+      <div class="hero-visual">
+        <% 
+          // Always show 3 slots, mapping them by card_position
+          for (let i = 1; i <= 3; i++) { 
+            const highlight = (highlights && highlights.find(h => h.card_position === i)) || {};
+        %>
+          <div class="floating-card card-<%= i %>" <% if (highlight.id) { %>onclick="openAnnouncementModal(this)" data-id="<%= highlight.id %>" data-title="<%= highlight.title %>" data-description="<%= highlight.description %>" data-date="<%= new Date(highlight.event_date).toLocaleDateString() %>" data-type="<%= highlight.type %>" data-image="<%= highlight.image_path %>"<% } %> style="<% if (highlight.image_path) { %>background-image: url('<%= highlight.image_path %>'); background-size: cover; background-position: center;<% } else { %>background: linear-gradient(135deg, #2f80ed, #1d63c4);<% } %>">
+            <% if (highlight.id) { %>
+              <div class="card-header">
+                <div class="card-type-badge"><%= highlight.type %></div>
+                <span class="card-date"><%= new Date(highlight.event_date).toLocaleDateString() %></span>
               </div>
-              <% if (item.metric_value || item.metric_label) { %>
-                <div>
-                  <strong><%= item.metric_value || '' %></strong>
-                  <small><%= item.metric_label || '' %></small>
-                </div>
-              <% } %>
-            </article>
-          <% }) %>
-        </div>
-      <% } %>
-      <div class="public-stat-grid">
-        <article>
-          <span>Cleared Members</span>
-          <strong><%= summary.cleared_count || 0 %></strong>
-          <p><%= clearedPercent %>% of tracked members have completed assigned tasks.</p>
-        </article>
-        <article>
-          <span>Active Members</span>
-          <strong><%= summary.member_count || 0 %></strong>
-          <p>Students, representatives, and executives assigned to sections.</p>
-        </article>
-        <article>
-          <span>Sections</span>
-          <strong><%= summary.section_count || 0 %></strong>
-          <p>Class sections monitored through SyncClear.</p>
-        </article>
-        <article>
-          <span>Collected Funds</span>
-          <strong>PHP <%= Number(summary.collected_funds || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) %></strong>
-          <p>Payments and fines marked paid by authorized reviewers.</p>
-        </article>
-      </div>
-    </section>
-
-    <section class="public-section" id="events">
-      <div class="public-section-head">
-        <h2>Events</h2>
-        <p>Upcoming organization events and activities.</p>
-      </div>
-      <div class="public-event-list">
-        <% events.forEach((event) => { %>
-          <article>
-            <time datetime="<%= event.starts_at.toISOString ? event.starts_at.toISOString() : event.starts_at %>">
-              <strong><%= new Date(event.starts_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) %></strong>
-              <span><%= new Date(event.starts_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) %></span>
-            </time>
-            <div>
-              <span><%= event.scope === 'students' ? 'Students only' : 'Public' %></span>
-              <h3><%= event.title %></h3>
-              <% if (event.description) { %><p><%= event.description %></p><% } %>
-              <% if (event.location) { %><small><%= event.location %></small><% } %>
-            </div>
-            <% if (event.registration_url) { %>
-              <a class="btn-outline small" href="<%= event.registration_url %>" target="_blank" rel="noreferrer"><%= event.registration_required ? 'Register' : 'Details' %></a>
-            <% } else if (event.registration_required) { %>
-              <b class="badge yellow">Register</b>
+              <div class="card-content">
+                <h4><%= highlight.title %></h4>
+                <p><%= highlight.description.substring(0, 100) %><%= highlight.description.length > 100 ? '...' : '' %></p>
+              </div>
             <% } %>
-          </article>
-        <% }) %>
-        <% if (!events.length) { %>
-          <article><div><h3>No upcoming events</h3><p>Events appear here once executives publish them.</p></div></article>
+          </div>
         <% } %>
       </div>
     </section>
 
-    <section class="public-section" id="sections">
-      <div class="public-section-head">
-        <h2>Section Progress</h2>
-        <p>A public snapshot of completion progress by section.</p>
+    <!-- Announcement Modal -->
+    <div id="announcementModal" class="announcement-modal" onclick="closeAnnouncementModal(event)">
+      <div class="announcement-modal-content" onclick="event.stopPropagation()">
+        <button class="modal-close" onclick="closeAnnouncementModal()">&times;</button>
+        <div class="announcement-modal-image" id="modalImage"></div>
+        <div class="announcement-modal-body">
+          <div class="announcement-type-badge" id="modalType"></div>
+          <h2 id="modalTitle"></h2>
+          <p class="announcement-date" id="modalDate"></p>
+          <p id="modalDescription"></p>
+        </div>
       </div>
-      <div class="public-section-list">
-        <% sections.forEach((section) => { const progress = pct(Number(section.requirement_verified) + Number(section.money_paid), Number(section.requirement_total) + Number(section.money_total)); %>
-          <article>
-            <div>
-              <strong><%= section.section_name %></strong>
-              <span><%= section.member_count %> members</span>
-            </div>
-            <div class="public-progress"><i style="width:<%= progress %>%"></i></div>
-            <b><%= progress %>%</b>
-          </article>
-        <% }) %>
-        <% if (!sections.length) { %>
-          <article><div><strong>No sections yet</strong><span>Progress appears here once the organization adds sections.</span></div></article>
-        <% } %>
+    </div>
+
+    <!-- About Section -->
+    <section class="about" id="about">
+      <div class="about-content">
+        <div class="about-text">
+          <h2>Why Choose SyncClear?</h2>
+          <div class="about-item">
+            <h4>Centralized Platform</h4>
+            <p>All clearance information in one place, accessible to all stakeholders.</p>
+          </div>
+          <div class="about-item">
+            <h4>Transparency</h4>
+            <p>Clear visibility into requirements and progress for all parties involved.</p>
+          </div>
+          <div class="about-item">
+            <h4>Efficiency</h4>
+            <p>Reduce processing time and eliminate manual paperwork.</p>
+          </div>
+        </div>
       </div>
+    </section>
+
+    <!-- CTA Section -->
+    <section class="cta">
+      <h2>Ready to Get Started?</h2>
+      <p>Join hundreds of students and organizations using SyncClear today.</p>
+      <a class="btn-primary btn-large" href="/login">Login to Your Account</a>
     </section>
   </main>
+
+  <footer class="public-footer">
+    <div class="footer-content">
+      <div class="footer-section">
+        <h4>SyncClear</h4>
+        <p>Making clearance simple and transparent.</p>
+      </div>
+      <div class="footer-section">
+        <h4>Quick Links</h4>
+        <ul>
+          <li><a href="#about">About</a></li>
+          <li><a href="/login">Login</a></li>
+        </ul>
+      </div>
+      <div class="footer-section">
+        <h4>Contact</h4>
+        <p>support@syncclear.edu</p>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2026 SyncClear. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script>
+    function openAnnouncementModal(element) {
+      const modal = document.getElementById('announcementModal');
+      const title = element.dataset.title;
+      const description = element.dataset.description;
+      const date = element.dataset.date;
+      const type = element.dataset.type;
+      const image = element.dataset.image;
+
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalDescription').textContent = description;
+      document.getElementById('modalDate').textContent = date;
+      
+      const typeBadge = document.getElementById('modalType');
+      typeBadge.textContent = type.charAt(0).toUpperCase() + type.slice(1);
+      typeBadge.className = `announcement-type-badge ${type}`;
+
+      const modalImage = document.getElementById('modalImage');
+      if (image) {
+        modalImage.style.backgroundImage = `url('${image}')`;
+      } else {
+        modalImage.style.backgroundImage = '';
+      }
+
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeAnnouncementModal(event) {
+      if (event && event.target.id !== 'announcementModal') return;
+      
+      const modal = document.getElementById('announcementModal');
+      modal.classList.remove('active');
+      document.body.style.overflow = 'auto';
+    }
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        closeAnnouncementModal();
+      }
+    });
+  </script>
 </body>
 </html>
+

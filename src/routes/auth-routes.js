@@ -43,21 +43,30 @@ router.get('/', async (req, res, next) => {
        LIMIT 6`
     );
 
-    const [accomplishments] = await pool.execute(
-      `SELECT id, title, body, scope, metric_label, metric_value
-       FROM landing_accomplishments
-       WHERE display_accomplishment = 1 AND ${visibleScope}
-       ORDER BY display_order ASC, created_at DESC
-       LIMIT 8`
-    );
+    // Accomplishments table dropped - consolidated into landing_highlights
+    const accomplishments = [];
 
-    const [events] = await pool.execute(
-      `SELECT id, title, description, scope, starts_at, ends_at, location, registration_required, registration_url
-       FROM landing_events
-       WHERE display_event = 1 AND starts_at >= NOW() AND ${visibleScope}
-       ORDER BY starts_at ASC
-       LIMIT 6`
-    );
+    // Events table dropped - use landing_highlights instead
+    const events = [];
+
+    let highlights = [];
+    try {
+      const visibleScope = landingScopeWhere(req.session.user);
+      const [highlightsData] = await pool.execute(
+        `SELECT id, title, description, image_path, event_date, card_position, type
+         FROM landing_highlights
+         WHERE display_highlight = 1
+           AND card_position BETWEEN 1 AND 3
+           AND ${visibleScope}
+         ORDER BY card_position ASC`
+      );
+      highlights = highlightsData;
+    } catch (error) {
+      // Table may not exist yet, silently continue
+      if (error.code !== 'ER_NO_SUCH_TABLE') {
+        throw error;
+      }
+    }
 
     return res.render('public/home', {
       title: 'SyncClear',
@@ -65,6 +74,7 @@ router.get('/', async (req, res, next) => {
       sections,
       accomplishments,
       events,
+      highlights,
       dashboardUrl: dashboardPath(req.session.user)
     });
   } catch (error) {
@@ -130,7 +140,13 @@ router.post('/auth/login', async (req, res, next) => {
     );
     const user = rows[0];
 
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!user) {
+      req.flash('error', 'Invalid email or password.');
+      return res.redirect('/login');
+    }
+
+    const passwordValid = await bcrypt.compare(password, user.password);
+    if (!passwordValid) {
       req.flash('error', 'Invalid email or password.');
       return res.redirect('/login');
     }
@@ -152,12 +168,23 @@ router.post('/auth/login', async (req, res, next) => {
     if (['rep', 'representative'].includes(user.role)) return res.redirect('/representative/dashboard');
     return res.redirect('/student/dashboard');
   } catch (error) {
-    return next(error);
+    req.flash('error', 'An error occurred during login. Please try again.');
+    return res.redirect('/login');
   }
 });
 
 router.post('/auth/logout', (req, res) => {
-  req.session.destroy(() => res.redirect('/'));
+  req.session.destroy((err) => {
+    if (err) {
+      console.error('Session destroy error:', err);
+      // Still redirect even if error occurs
+    }
+    // Clear all potential session cookies
+    res.clearCookie('connect.sid');
+    res.clearCookie('sessionId');
+    res.clearCookie('sid');
+    res.redirect('/');
+  });
 });
 
 export default router;

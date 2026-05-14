@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { execSync } from 'child_process';
 import express from 'express';
 import session from 'express-session';
 import methodOverride from 'method-override';
@@ -14,8 +15,31 @@ import apiRoutes from './routes/api-routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/**
+ * Initialize PHP Base Layer on startup
+ * This validates environment, database config, and framework coordination
+ */
+function initializePhpBase() {
+  try {
+    const phpInitPath = path.join(__dirname, 'php', 'init.php');
+    console.log('\n===============================================');
+    console.log(' Initializing PHP Base Layer');
+    console.log('===============================================\n');
+
+    execSync(`php "${phpInitPath}"`, { stdio: 'inherit' });
+    console.log('\nOK PHP base layer initialized successfully\n');
+  } catch (error) {
+    console.warn('PHP initialization warning:', error.message);
+    console.log('  Continuing without PHP base layer validation...\n');
+  }
+}
+
+// Initialize PHP on startup
+initializePhpBase();
+
 const app = express();
-const port = process.env.PORT || 3000;
+const PORT = Number.parseInt(process.env.PORT || '', 10) || 3001;
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
@@ -66,9 +90,17 @@ app.use((req, res) => {
 
 app.use((error, req, res, next) => {
   console.error(error);
+  const wantsJson = req.headers.accept?.includes('application/json') || req.xhr;
+  if (wantsJson) {
+    const message =
+      error?.name === 'MulterError'
+        ? error.message
+        : String(error?.message || 'Something went wrong.');
+    return res.status(500).json({ success: false, message });
+  }
   res.status(500).render('error', { title: 'Server Error', message: 'Something went wrong.' });
 });
 
-app.listen(port, () => {
-  console.log(`SyncClear Node app running at http://127.0.0.1:${port}`);
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
 });

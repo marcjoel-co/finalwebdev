@@ -98,7 +98,7 @@ router.get('/tasks', async (req, res, next) => {
       `SELECT ra.id AS assignment_id, ra.status, ra.submission_status, ra.submission_path,
          ra.submission_note, ra.reviewed_note, ra.submitted_at, ra.reviewed_at, ra.paid_at,
          r.requirement_name, r.requirement_type, r.description, r.amount, r.due_date,
-         u.full_name, u.student_id, u.role
+         u.id AS student_user_id, u.full_name, u.student_id, u.role, u.profile_avatar_path
        FROM requirement_assignments ra
        JOIN requirements r ON r.id = ra.requirement_id
        JOIN users u ON u.id = ra.student_id

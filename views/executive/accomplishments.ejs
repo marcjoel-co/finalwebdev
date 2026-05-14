@@ -5,7 +5,6 @@
 <form class="panel pad" action="/executive/actions" method="POST">
   <h2 class="panel-title compact-title">Add Landing Accomplishment</h2>
   <input type="hidden" name="action" value="add_accomplishment">
-  <input type="hidden" name="display_accomplishment" value="1">
   <div class="form-grid">
     <div><label>Title</label><input type="text" name="title" required></div>
     <div>
@@ -21,6 +20,7 @@
   </div>
   <label>Description</label>
   <textarea name="body" required></textarea>
+  <label class="checkline"><input type="checkbox" name="display_accomplishment" value="1" checked> Show on landing page</label>
   <button class="btn" type="submit">Publish Accomplishment</button>
 </form>
 
@@ -31,10 +31,10 @@
     <tbody>
       <% accomplishments.forEach((item) => { %>
         <tr>
-          <td><strong><%= item.title %></strong><br><span class="muted"><%= item.body %></span></td>
+          <td><strong><%= item.title %></strong><br><span class="muted"><%= item.description %></span></td>
           <td><span class="badge <%= item.scope === 'public' ? 'green' : 'yellow' %>"><%= item.scope === 'public' ? 'Public' : 'Students' %></span></td>
           <td><%= item.metric_value || 'No metric' %><% if (item.metric_label) { %><br><span class="muted"><%= item.metric_label %></span><% } %></td>
-          <td><span class="badge <%= item.display_accomplishment ? 'green' : 'red' %>"><%= item.display_accomplishment ? 'Shown' : 'Hidden' %></span></td>
+          <td><span class="badge <%= item.display_highlight ? 'green' : 'red' %>"><%= item.display_highlight ? 'Shown' : 'Hidden' %></span></td>
           <td class="action-stack">
             <details>
               <summary class="btn-outline small">Edit</summary>
@@ -49,8 +49,8 @@
                 <input type="text" name="metric_label" value="<%= item.metric_label || '' %>" placeholder="Metric label">
                 <input type="text" name="metric_value" value="<%= item.metric_value || '' %>" placeholder="Metric value">
                 <input type="number" name="display_order" value="<%= item.display_order || 0 %>">
-                <textarea name="body" required><%= item.body %></textarea>
-                <label class="checkline"><input type="checkbox" name="display_accomplishment" value="1" <%= item.display_accomplishment ? 'checked' : '' %>> Show on landing page</label>
+                <textarea name="body" required><%= item.description %></textarea>
+                <label class="checkline"><input type="checkbox" name="display_accomplishment" value="1" <%= item.display_highlight ? 'checked' : '' %>> Show on landing page</label>
                 <button class="btn small" type="submit">Save</button>
               </form>
             </details>

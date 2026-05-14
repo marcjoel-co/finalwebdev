@@ -59,7 +59,66 @@ router.get('/profile', async (req, res, next) => {
       req.flash('error', 'Account not found.');
       return res.redirect('/');
     }
-    return res.render('account/profile', { title: 'My Profile', active: 'profile', account });
+    return res.render('account/profile', { title: 'My Profile', active: 'profile', account, isSelf: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/profile/:id', async (req, res, next) => {
+  const requestedId = Number.parseInt(req.params.id, 10) || 0;
+  const viewer = req.session.user;
+
+  try {
+    if (!requestedId) {
+      req.flash('error', 'Invalid profile link.');
+      return res.redirect('/');
+    }
+
+    if (requestedId === viewer.id) return res.redirect('/account/profile');
+
+    const rows = await query(
+      `SELECT u.id, u.student_id, u.full_name, u.email, u.role, u.section_id,
+         u.profile_bio, u.profile_status, u.profile_avatar_path, u.profile_banner_path, u.profile_accent_color,
+         COALESCE(s.section_name, 'Unassigned') AS section_name
+       FROM users u
+       LEFT JOIN sections s ON s.id = u.section_id
+       WHERE u.id = ?`,
+      [requestedId]
+    );
+    const account = rows[0];
+    if (!account) {
+      req.flash('error', 'Profile not found.');
+      return res.redirect('/');
+    }
+
+    const isExecutive = ['admin', 'executive'].includes(viewer.role);
+    const isRepresentative = ['rep', 'representative'].includes(viewer.role);
+    const sameSection = Number(viewer.sectionId || 0) && Number(viewer.sectionId) === Number(account.section_id || 0);
+
+    if (!isExecutive && !(isRepresentative && sameSection)) {
+      req.flash('error', 'You do not have access to that profile.');
+      return res.redirect('/');
+    }
+
+    return res.render('account/profile', {
+      title: `${account.full_name} · Profile`,
+      active: '',
+      account,
+      isSelf: false
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/avatar', async (req, res, next) => {
+  try {
+    const userId = req.session.user.id;
+    const rows = await query(`SELECT profile_avatar_path FROM users WHERE id = ?`, [userId]);
+    const avatarPath = rows?.[0]?.profile_avatar_path;
+    if (!avatarPath) return res.status(404).end();
+    return res.redirect(`/${avatarPath}`);
   } catch (error) {
     return next(error);
   }

@@ -1,10 +1,42 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
 import { pool, query, transaction } from '../config/db.js';
 import { requireRole, executiveRoles } from '../middleware/auth.js';
 import { assignExistingTasksToUser, assignRequirementToScope, selectedSectionIds } from '../services/assignment-service.js';
 import { syncAllClearance, syncUserClearance } from '../services/clearance-service.js';
 import { buildPagination, getPagination, pageUrl } from '../services/pagination-service.js';
+import { hasAttemptedDashboardHighlightChanges, normalizeDashboardHighlights } from '../services/highlights-service.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const highlightsUploadDir = path.join(__dirname, '..', '..', 'uploads', 'highlights');
+fs.mkdirSync(highlightsUploadDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, highlightsUploadDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const upload = multer({ 
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only images are allowed'));
+    }
+  }
+});
 
 const router = express.Router();
 router.use(requireRole(executiveRoles));
@@ -18,45 +50,229 @@ function returnTo(body, fallback = 'dashboard') {
   return String(body.return_to || fallback).replace(/[^a-z-]/g, '') || fallback;
 }
 
+function parseDashboardHighlightsRequest(req) {
+  const highlightsMap = {};
+
+  const body = req.body || {};
+
+  // Multer (via append-field) typically expands bracket notation into nested objects:
+  // req.body.highlights = { "1": { title: "...", ... }, "2": {...} }
+  // Older/alternate middleware can keep flat keys like: "highlights[1][title]": "..."
+  if (body?.highlights && typeof body.highlights === 'object') {
+    for (const [index, fields] of Object.entries(body.highlights)) {
+      if (!fields || typeof fields !== 'object') continue;
+      highlightsMap[index] ||= {};
+      for (const [field, value] of Object.entries(fields)) {
+        highlightsMap[index][field] = value;
+      }
+    }
+  } else {
+    // Parse flat multipart field names like highlights[1][title]
+    Object.keys(body).forEach((key) => {
+      const match = key.match(/^highlights\[(\d+)\]\[(\w+)\]$/);
+      if (!match) return;
+      const index = match[1];
+      const field = match[2];
+      highlightsMap[index] ||= {};
+      highlightsMap[index][field] = body[key];
+    });
+  }
+
+  // Allow the client to send an existing server image path when swapping cards without uploading a new file.
+  // Only accept paths under the expected uploads directory to avoid arbitrary file references.
+  for (const highlight of Object.values(highlightsMap)) {
+    if (!highlight?.image_path) continue;
+    const candidate = String(highlight.image_path || '').trim();
+    if (!candidate) continue;
+    highlight.image_path = candidate.startsWith('/uploads/highlights/') ? candidate : '';
+  }
+
+  // Attach uploaded files (multer uses fieldname as sent by the browser)
+  if (Array.isArray(req.files)) {
+    for (const file of req.files) {
+      const match = file.fieldname.match(/^highlights\[(\d+)\]\[image\]$/);
+      if (!match) continue;
+      const index = match[1];
+      highlightsMap[index] ||= {};
+      highlightsMap[index].image_path = `/uploads/highlights/${file.filename}`;
+    }
+  }
+
+  return Object.values(highlightsMap);
+}
+
+async function saveDashboardHighlights(req) {
+  const highlights = parseDashboardHighlightsRequest(req);
+  let savedCount = 0;
+  let clearedCount = 0;
+
+  await transaction(async (db) => {
+    for (const highlight of highlights) {
+      const id = intValue(highlight.id);
+      const title = String(highlight.title || '').trim();
+      const description = String(highlight.description || '');
+      const eventDate = String(highlight.event_date || '').trim();
+      const displayHighlight = highlight.display_highlight !== undefined ? intValue(highlight.display_highlight) : 1;
+      const cardPosition = highlight.card_position ? intValue(highlight.card_position) : null;
+      const hasAttemptedChanges = hasAttemptedDashboardHighlightChanges({
+        description,
+        event_date: eventDate,
+        image_path: highlight.image_path
+      });
+
+      // If a card had an existing highlight but the title was cleared, treat it as "remove from landing".
+      if (id > 0 && !title) {
+        await db.execute(
+          `UPDATE landing_highlights
+           SET card_position = NULL, display_highlight = 0
+           WHERE id = ? AND type = 'announcement'`,
+          [id]
+        );
+        clearedCount++;
+        continue;
+      }
+
+      // Ignore completely empty cards with no existing highlight.
+      if (!title) {
+        if (hasAttemptedChanges) {
+          throw new Error('Title is required to save a highlight (image/description changes were detected).');
+        }
+        continue;
+      }
+
+      if (!eventDate) {
+        throw new Error(`Event date is required for highlight: "${title}"`);
+      }
+
+      if (!cardPosition || ![1, 2, 3].includes(cardPosition)) {
+        throw new Error(`Invalid card position for highlight: "${title}"`);
+      }
+
+      // Enforce at most one highlight per card slot.
+      await db.execute(
+        `UPDATE landing_highlights
+         SET card_position = NULL
+         WHERE type = 'announcement' AND card_position = ? AND id <> ?`,
+        [cardPosition, id || 0]
+      );
+
+      if (id > 0) {
+        const imagePath = highlight.image_path;
+        const sql = imagePath
+          ? `UPDATE landing_highlights
+             SET title = ?, description = ?, event_date = ?, image_path = ?, display_highlight = ?, card_position = ?
+             WHERE id = ? AND type = 'announcement'`
+          : `UPDATE landing_highlights
+             SET title = ?, description = ?, event_date = ?, display_highlight = ?, card_position = ?
+             WHERE id = ? AND type = 'announcement'`;
+        const params = imagePath
+          ? [title, description, eventDate, imagePath, displayHighlight, cardPosition, id]
+          : [title, description, eventDate, displayHighlight, cardPosition, id];
+        const [result] = await db.execute(sql, params);
+
+        if (!result?.affectedRows) {
+          await db.execute(
+            `INSERT INTO landing_highlights (title, description, event_date, type, display_highlight, created_by, scope, image_path, card_position)
+             VALUES (?, ?, ?, 'announcement', ?, ?, 'public', ?, ?)`,
+            [title, description, eventDate, displayHighlight, req.session.user.id, imagePath || null, cardPosition]
+          );
+        }
+      } else {
+        await db.execute(
+          `INSERT INTO landing_highlights (title, description, event_date, type, display_highlight, created_by, scope, image_path, card_position)
+           VALUES (?, ?, ?, 'announcement', ?, ?, 'public', ?, ?)`,
+          [title, description, eventDate, displayHighlight, req.session.user.id, highlight.image_path || null, cardPosition]
+        );
+      }
+
+      savedCount++;
+    }
+  });
+
+  return { savedCount, clearedCount };
+}
+
 router.get('/', (req, res) => res.redirect('/executive/dashboard'));
 
 router.get('/dashboard', async (req, res, next) => {
   try {
-    const [moneySummary] = await query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN ra.status = 'paid' THEN r.amount ELSE 0 END), 0) AS collected,
-         COALESCE(SUM(CASE WHEN ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS outstanding
-       FROM requirement_assignments ra
-       JOIN requirements r ON r.id = ra.requirement_id
-       WHERE r.requirement_type IN ('payment', 'fine')`
-    );
-    const [topSummary] = await query(
-      `SELECT
-         (SELECT COUNT(*) FROM sections) AS section_count,
-         (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative', 'executive')) AS member_count,
-         (SELECT COUNT(*) FROM requirement_assignments ra JOIN requirements r ON r.id = ra.requirement_id WHERE r.requirement_type = 'requirement' AND ra.submission_status = 'submitted') AS pending_reviews`
-    );
-    const sections = await query(
-      `SELECT s.id, s.section_name,
-         COALESCE(rep.full_name, 'No representative') AS representative,
-         COUNT(DISTINCT st.id) AS member_count,
-         COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
-         COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid,
-         COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS unpaid_balance,
-         COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
-         COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified,
-         COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'submitted' THEN 1 ELSE 0 END), 0) AS pending_reviews,
-         MAX(COALESCE(ra.reviewed_at, ra.submitted_at, ra.paid_at, ra.created_at, st.created_at)) AS last_updated
-       FROM sections s
-       LEFT JOIN representatives reps ON reps.section_id = s.id
-       LEFT JOIN users rep ON rep.id = reps.user_id
-       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
-       LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
-       LEFT JOIN requirements r ON r.id = ra.requirement_id
-       GROUP BY s.id, s.section_name, rep.full_name
-       ORDER BY s.section_name`
-    );
-    res.render('executive/dashboard', { title: 'Executive Board', active: 'dashboard', moneySummary, topSummary, sections });
+    let moneySummary = { collected: 0, outstanding: 0 };
+    let topSummary = { section_count: 0, member_count: 0, pending_reviews: 0 };
+    let sections = [];
+    let highlights = [];
+
+    try {
+      const result = await query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN ra.status = 'paid' THEN r.amount ELSE 0 END), 0) AS collected,
+           COALESCE(SUM(CASE WHEN ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS outstanding
+         FROM requirement_assignments ra
+         JOIN requirements r ON r.id = ra.requirement_id
+         WHERE r.requirement_type IN ('payment', 'fine')`
+      );
+      if (result && result[0]) {
+        moneySummary = result[0];
+      }
+    } catch (error) {
+      console.error('Error fetching money summary:', error);
+    }
+
+    try {
+      const result = await query(
+        `SELECT
+           (SELECT COUNT(*) FROM sections) AS section_count,
+           (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative', 'executive')) AS member_count,
+           (SELECT COUNT(*) FROM requirement_assignments ra JOIN requirements r ON r.id = ra.requirement_id WHERE r.requirement_type = 'requirement' AND ra.submission_status = 'submitted') AS pending_reviews`
+      );
+      if (result && result[0]) {
+        topSummary = result[0];
+      }
+    } catch (error) {
+      console.error('Error fetching top summary:', error);
+    }
+
+    try {
+      sections = await query(
+        `SELECT s.id, s.section_name,
+           COALESCE(rep.full_name, 'No representative') AS representative,
+           COUNT(DISTINCT st.id) AS member_count,
+           COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS unpaid_balance,
+           COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
+           COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified,
+           COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'submitted' THEN 1 ELSE 0 END), 0) AS pending_reviews,
+           MAX(COALESCE(ra.reviewed_at, ra.submitted_at, ra.paid_at, ra.created_at, st.created_at)) AS last_updated
+         FROM sections s
+         LEFT JOIN representatives reps ON reps.section_id = s.id
+         LEFT JOIN users rep ON rep.id = reps.user_id
+         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+         LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
+         LEFT JOIN requirements r ON r.id = ra.requirement_id
+         GROUP BY s.id, s.section_name
+         ORDER BY s.section_name`
+      );
+    } catch (error) {
+      console.error('Error fetching sections:', error);
+      sections = [];
+    }
+
+    try {
+      highlights = await query(
+        `SELECT id, title, description, image_path, event_date, scope, display_highlight, type, card_position, created_at, updated_at
+         FROM landing_highlights
+         WHERE type = 'announcement' AND card_position BETWEEN 1 AND 3
+         ORDER BY card_position ASC, updated_at DESC, id DESC`
+      );
+      highlights = normalizeDashboardHighlights(highlights, 3);
+    } catch (error) {
+      if (error.code !== 'ER_NO_SUCH_TABLE') {
+        console.error('Error fetching highlights:', error);
+      }
+      highlights = [];
+    }
+    
+    res.render('executive/dashboard', { title: 'Executive Board', active: 'dashboard', moneySummary, topSummary, sections, highlights });
   } catch (error) {
     next(error);
   }
@@ -303,48 +519,66 @@ router.get('/student-actions', async (req, res, next) => {
   }
 });
 
-router.get('/accomplishments', async (req, res, next) => {
+// Accomplishments and Events routes consolidated to highlights
+// Landing content now uses landing_highlights table only
+
+router.get('/events', async (req, res, next) => {
   try {
-    const accomplishments = await query(
-      `SELECT id, title, body, scope, display_accomplishment, metric_label, metric_value, display_order, created_at
-       FROM landing_accomplishments
-       ORDER BY display_order ASC, created_at DESC`
+    const events = await query(
+      `SELECT id, title, description, scope, event_date AS starts_at, NULL AS ends_at, NULL AS location, 0 AS registration_required, NULL AS registration_url, display_highlight AS display_event
+       FROM landing_highlights
+       WHERE type = 'event' OR type IS NULL
+       ORDER BY event_date ASC, created_at DESC`
     );
-    const sections = await query(
-      `SELECT s.section_name,
-         COUNT(DISTINCT st.id) AS member_count,
-         COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
-         COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified,
-         COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
-         COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid
-       FROM sections s
-       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
-       LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
-       LEFT JOIN requirements r ON r.id = ra.requirement_id
-       GROUP BY s.id, s.section_name
-       ORDER BY s.section_name`
-    );
-    const completedMembers = await query(
-      `SELECT u.full_name, u.student_id, COALESCE(s.section_name, 'Unassigned') AS section_name
-       FROM users u
-       LEFT JOIN sections s ON s.id = u.section_id
-       WHERE u.clearance_status = 'cleared'
-       ORDER BY s.section_name, u.full_name`
-    );
-    res.render('executive/accomplishments', { title: 'Accomplishments', active: 'accomplishments', accomplishments, sections, completedMembers });
+    res.render('executive/events', { title: 'Events', active: 'events', events });
   } catch (error) {
     next(error);
   }
 });
 
-router.get('/events', async (req, res, next) => {
+router.get('/highlights', (req, res) => res.redirect('/executive/dashboard'));
+
+router.get('/accomplishments', async (req, res, next) => {
   try {
-    const events = await query(
-      `SELECT id, title, description, scope, starts_at, ends_at, location, registration_required, registration_url, display_event
-       FROM landing_events
-       ORDER BY starts_at ASC, created_at DESC`
-    );
-    res.render('executive/events', { title: 'Events', active: 'events', events });
+    let accomplishments = [];
+    let sections = [];
+    try {
+      accomplishments = await query(
+        `SELECT id, title, description, scope, display_highlight, metric_value, metric_label, display_order, created_at
+         FROM landing_highlights
+         WHERE type = 'accomplishment'
+         ORDER BY display_order ASC, created_at DESC`
+      );
+    } catch (error) {
+      if (error.code !== 'ER_NO_SUCH_TABLE') {
+        throw error;
+      }
+    }
+    
+    try {
+      sections = await query(
+        `SELECT s.id, s.section_name,
+           COALESCE(rep.full_name, 'No representative') AS representative,
+           COUNT(DISTINCT st.id) AS member_count,
+           COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid,
+           COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
+           COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified
+         FROM sections s
+         LEFT JOIN representatives reps ON reps.section_id = s.id
+         LEFT JOIN users rep ON rep.id = reps.user_id
+         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+         LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
+         LEFT JOIN requirements r ON r.id = ra.requirement_id
+         GROUP BY s.id, s.section_name
+         ORDER BY s.section_name`
+      );
+    } catch (error) {
+      console.error('Error fetching sections:', error);
+      sections = [];
+    }
+    
+    res.render('executive/accomplishments', { title: 'Accomplishments', active: 'accomplishments', accomplishments, sections, body: req.body });
   } catch (error) {
     next(error);
   }
@@ -421,7 +655,35 @@ router.get('/settings', async (req, res, next) => {
   }
 });
 
-router.post('/actions', async (req, res, next) => {
+router.post('/dashboard-highlights', upload.any(), async (req, res, next) => {
+  try {
+    const { savedCount, clearedCount } = await saveDashboardHighlights(req);
+    if (savedCount === 0 && clearedCount === 0) {
+      req.flash('error', 'No highlight changes were provided to save.');
+      return res.redirect('/executive/dashboard');
+    }
+    req.flash('success', 'Highlights saved successfully.');
+    return res.redirect('/executive/dashboard');
+  } catch (error) {
+    console.error('Error saving highlights:', error);
+    req.flash('error', error.message || 'Failed to save highlights.');
+    return res.redirect('/executive/dashboard');
+  }
+});
+
+router.use((error, req, res, next) => {
+  if (error instanceof multer.MulterError || error.message === 'Only images are allowed') {
+    const message = error.code === 'LIMIT_FILE_SIZE' ? 'Images must be 5MB or smaller.' : error.message;
+    if (req.accepts('json') && !req.accepts('html')) {
+      return res.status(400).json({ success: false, message });
+    }
+    req.flash('error', message);
+    return res.redirect(req.get('Referer') || '/executive/dashboard');
+  }
+  return next(error);
+});
+
+router.post('/actions', upload.any(), async (req, res, next) => {
   const action = req.body.action;
   try {
     if (['add_requirement', 'update_requirement'].includes(action)) {
@@ -469,86 +731,93 @@ router.post('/actions', async (req, res, next) => {
       return res.redirect(`/executive/${returnTo(req.body)}`);
     }
 
-    if (['add_accomplishment', 'update_accomplishment'].includes(action)) {
+    // Events functionality removed - landing_events table was dropped in migration 010
+    if (['add_event', 'update_event', 'delete_event'].includes(action)) {
+      req.flash('error', 'Events feature has been removed. Use Highlights instead.');
+      return res.redirect('/executive/dashboard');
+    }
+
+    if (['add_highlight', 'update_highlight'].includes(action)) {
       const title = String(req.body.title || '').trim();
-      const body = String(req.body.body || '').trim();
-      const scope = String(req.body.scope || 'public');
-      const metricLabel = String(req.body.metric_label || '').trim() || null;
-      const metricValue = String(req.body.metric_value || '').trim() || null;
-      const displayOrder = intValue(req.body.display_order);
-      const displayAccomplishment = req.body.display_accomplishment ? 1 : 0;
+      const description = String(req.body.description || '').trim();
+      const eventDate = String(req.body.event_date || '').trim();
+      const type = String(req.body.type || 'announcement');
+      const cardPosition = req.body.card_position ? intValue(req.body.card_position) : null;
+      const displayHighlight = req.body.display_highlight ? 1 : 0;
+      let imagePath = null;
 
-      if (!title || !body || !['public', 'students'].includes(scope)) {
-        req.flash('error', 'Enter a valid accomplishment.');
-        return res.redirect('/executive/accomplishments');
+      if (!title || !description || !eventDate || !['announcement', 'accomplishment'].includes(type) || (cardPosition && ![1, 2, 3].includes(cardPosition))) {
+        req.flash('error', 'Enter a valid announcement.');
+        return res.redirect('/executive/dashboard');
       }
 
-      if (action === 'add_accomplishment') {
-        await pool.execute(
-          `INSERT INTO landing_accomplishments
-             (title, body, scope, display_accomplishment, metric_label, metric_value, display_order, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [title, body, scope, displayAccomplishment, metricLabel, metricValue, displayOrder, req.session.user.id]
-        );
-        req.flash('success', 'Accomplishment added to the landing page.');
-      } else {
-        await pool.execute(
-          `UPDATE landing_accomplishments
-           SET title = ?, body = ?, scope = ?, display_accomplishment = ?, metric_label = ?, metric_value = ?, display_order = ?
-           WHERE id = ?`,
-          [title, body, scope, displayAccomplishment, metricLabel, metricValue, displayOrder, intValue(req.body.accomplishment_id)]
-        );
-        req.flash('success', 'Accomplishment updated.');
+      // Handle file upload if present (multer style)
+      const file = Array.isArray(req.files) ? req.files.find(f => f.fieldname === 'image') : null;
+      if (file) {
+        imagePath = `/uploads/highlights/${file.filename}`;
       }
-      return res.redirect('/executive/accomplishments');
+
+      try {
+        if (action === 'add_highlight') {
+          if (!imagePath) {
+            req.flash('error', 'Please upload an image for the announcement.');
+            return res.redirect('/executive/dashboard');
+          }
+          await pool.execute(
+            `INSERT INTO landing_highlights
+               (title, description, image_path, card_position, type, event_date, display_highlight, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [title, description, imagePath, cardPosition, type, eventDate, displayHighlight, req.session.user.id]
+          );
+          req.flash('success', 'Announcement added to the landing page.');
+        } else {
+          const highlightId = intValue(req.body.highlight_id);
+          const updateFields = imagePath
+            ? `title = ?, description = ?, image_path = ?, card_position = ?, type = ?, event_date = ?, display_highlight = ?`
+            : `title = ?, description = ?, card_position = ?, type = ?, event_date = ?, display_highlight = ?`;
+          const updateValues = imagePath
+            ? [title, description, imagePath, cardPosition, type, eventDate, displayHighlight, highlightId]
+            : [title, description, cardPosition, type, eventDate, displayHighlight, highlightId];
+
+          await pool.execute(
+            `UPDATE landing_highlights SET ${updateFields} WHERE id = ?`,
+            updateValues
+          );
+          req.flash('success', 'Announcement updated.');
+        }
+      } catch (error) {
+        if (error.code === 'ER_NO_SUCH_TABLE') {
+          req.flash('error', 'Highlights feature is not yet available. Please contact administrator.');
+        } else {
+          throw error;
+        }
+      }
+      return res.redirect('/executive/dashboard');
     }
 
-    if (action === 'delete_accomplishment') {
-      await pool.execute('DELETE FROM landing_accomplishments WHERE id = ?', [intValue(req.body.accomplishment_id)]);
-      req.flash('success', 'Accomplishment deleted.');
-      return res.redirect('/executive/accomplishments');
+    if (action === 'delete_highlight') {
+      try {
+        await pool.execute('DELETE FROM landing_highlights WHERE id = ?', [intValue(req.body.highlight_id)]);
+        req.flash('success', 'Announcement deleted.');
+      } catch (error) {
+        if (error.code !== 'ER_NO_SUCH_TABLE') {
+          throw error;
+        }
+      }
+      return res.redirect('/executive/dashboard');
     }
 
-    if (['add_event', 'update_event'].includes(action)) {
-      const title = String(req.body.title || '').trim();
-      const description = String(req.body.description || '').trim() || null;
-      const scope = String(req.body.scope || 'public');
-      const startsAt = String(req.body.starts_at || '').trim();
-      const endsAt = String(req.body.ends_at || '').trim() || null;
-      const location = String(req.body.location || '').trim() || null;
-      const registrationRequired = req.body.registration_required ? 1 : 0;
-      const registrationUrl = String(req.body.registration_url || '').trim() || null;
-      const displayEvent = req.body.display_event ? 1 : 0;
-
-      if (!title || !startsAt || !['public', 'students'].includes(scope)) {
-        req.flash('error', 'Enter a valid event.');
-        return res.redirect('/executive/events');
+    if (action === 'save_dashboard_highlights') {
+      try {
+        const { savedCount, clearedCount } = await saveDashboardHighlights(req);
+        if (savedCount === 0 && clearedCount === 0) {
+          return res.json({ success: false, message: 'No highlight changes were provided to save.' });
+        }
+        return res.json({ success: true, message: 'Highlights saved successfully' });
+      } catch (error) {
+        console.error('Error saving highlights:', error);
+        return res.json({ success: false, message: error.message });
       }
-
-      if (action === 'add_event') {
-        await pool.execute(
-          `INSERT INTO landing_events
-             (title, description, scope, starts_at, ends_at, location, registration_required, registration_url, display_event, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [title, description, scope, startsAt, endsAt, location, registrationRequired, registrationUrl, displayEvent, req.session.user.id]
-        );
-        req.flash('success', 'Event added to the landing page.');
-      } else {
-        await pool.execute(
-          `UPDATE landing_events
-           SET title = ?, description = ?, scope = ?, starts_at = ?, ends_at = ?, location = ?, registration_required = ?, registration_url = ?, display_event = ?
-           WHERE id = ?`,
-          [title, description, scope, startsAt, endsAt, location, registrationRequired, registrationUrl, displayEvent, intValue(req.body.event_id)]
-        );
-        req.flash('success', 'Event updated.');
-      }
-      return res.redirect('/executive/events');
-    }
-
-    if (action === 'delete_event') {
-      await pool.execute('DELETE FROM landing_events WHERE id = ?', [intValue(req.body.event_id)]);
-      req.flash('success', 'Event deleted.');
-      return res.redirect('/executive/events');
     }
 
     if (action === 'add_section') {
@@ -666,6 +935,81 @@ router.post('/actions', async (req, res, next) => {
 
       req.flash('success', `User elevated to ${role}.`);
       return res.redirect('/executive/settings');
+    }
+
+    // Accomplishment actions
+    if (action === 'add_accomplishment') {
+      try {
+        const title = String(req.body.title || '').trim();
+        const body = String(req.body.body || '').trim();
+        const scope = String(req.body.scope || 'public');
+        const metricLabel = String(req.body.metric_label || '').trim() || null;
+        const metricValue = String(req.body.metric_value || '').trim() || null;
+        const displayOrder = intValue(req.body.display_order);
+        const displayAccomplishment = req.body.display_accomplishment ? 1 : 0;
+
+        if (!title || !body) {
+          req.flash('error', 'Title and description are required.');
+          return res.redirect('/executive/accomplishments');
+        }
+
+        await pool.execute(
+          `INSERT INTO landing_highlights (title, description, scope, type, display_highlight, metric_label, metric_value, display_order, created_by)
+           VALUES (?, ?, ?, 'accomplishment', ?, ?, ?, ?, ?)`,
+          [title, body, scope, displayAccomplishment, metricLabel, metricValue, displayOrder, req.session.user.id]
+        );
+
+        req.flash('success', 'Accomplishment published to landing page.');
+        return res.redirect('/executive/accomplishments');
+      } catch (error) {
+        console.error('Error adding accomplishment:', error);
+        req.flash('error', 'Failed to publish accomplishment.');
+        return res.redirect('/executive/accomplishments');
+      }
+    }
+
+    if (action === 'update_accomplishment') {
+      try {
+        const accomplishmentId = intValue(req.body.accomplishment_id);
+        const title = String(req.body.title || '').trim();
+        const body = String(req.body.body || '').trim();
+        const scope = String(req.body.scope || 'public');
+        const metricLabel = String(req.body.metric_label || '').trim() || null;
+        const metricValue = String(req.body.metric_value || '').trim() || null;
+        const displayOrder = intValue(req.body.display_order);
+        const displayAccomplishment = req.body.display_accomplishment ? 1 : 0;
+
+        if (!accomplishmentId || !title || !body) {
+          req.flash('error', 'Title and description are required.');
+          return res.redirect('/executive/accomplishments');
+        }
+
+        await pool.execute(
+          `UPDATE landing_highlights SET title = ?, description = ?, scope = ?, display_highlight = ?, metric_label = ?, metric_value = ?, display_order = ?
+           WHERE id = ? AND type = 'accomplishment'`,
+          [title, body, scope, displayAccomplishment, metricLabel, metricValue, displayOrder, accomplishmentId]
+        );
+
+        req.flash('success', 'Accomplishment updated.');
+        return res.redirect('/executive/accomplishments');
+      } catch (error) {
+        console.error('Error updating accomplishment:', error);
+        req.flash('error', 'Failed to update accomplishment.');
+        return res.redirect('/executive/accomplishments');
+      }
+    }
+
+    if (action === 'delete_accomplishment') {
+      try {
+        const accomplishmentId = intValue(req.body.accomplishment_id);
+        await pool.execute('DELETE FROM landing_highlights WHERE id = ? AND type = "accomplishment"', [accomplishmentId]);
+        req.flash('success', 'Accomplishment deleted.');
+        return res.redirect('/executive/accomplishments');
+      } catch (error) {
+        console.error('Error deleting accomplishment:', error);
+        req.flash('error', 'Failed to delete accomplishment.');
+        return res.redirect('/executive/accomplishments');
+      }
     }
 
     req.flash('error', 'Unknown action.');

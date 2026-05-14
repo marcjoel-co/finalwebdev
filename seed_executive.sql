@@ -8,7 +8,7 @@ VALUES (
     'EXEC-001',
     'Default Executive',
     'executive@syncclear.local',
-    '$2y$12$3lgoxVNQWz3.a/5zjAft3.WT9wGvn1Hk8enZkuRvAORvZHx/6jbz6',
+    '$2a$12$3lgoxVNQWz3.a/5zjAft3.WT9wGvn1Hk8enZkuRvAORvZHx/6jbz6',
     'executive',
     1
 )

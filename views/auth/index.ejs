@@ -4,13 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %></title>
+  <!-- Bootstrap CSS Framework -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 </head>
-<body>
-  <div class="auth-card">
-    <h1 class="brand-title">SyncClear</h1>
-    <p class="subtitle" id="form-subtitle"><%= initialMode === 'register' ? 'Join your student organization platform' : 'Welcome back to SyncClear' %></p>
+<body class="auth-body">
+  <div class="auth-container">
+    <div class="auth-card">
+      <div class="auth-header">
+        <h1 class="brand-title">SyncClear</h1>
+        <p class="subtitle" id="form-subtitle"><%= initialMode === 'register' ? 'Join your student organization platform' : 'Welcome back to SyncClear' %></p>
+      </div>
 
     <% if (success.length) { %><div class="alert alert-success"><%= success[0] %></div><% } %>
     <% if (error.length) { %><div class="alert alert-error"><%= error[0] %></div><% } %>
@@ -66,9 +71,39 @@
       <p class="footer-text">Do not have an account? <a onclick="toggleForms()">Create one here</a></p>
       <p class="footer-text"><a href="/">Back to public homepage</a></p>
     </form>
+    </div>
+
+    <aside class="auth-cta-card" aria-label="SyncClear information">
+      <h2 class="auth-cta-title" id="cta-title">Manage your student org in one place</h2>
+      <p class="auth-cta-subtitle" id="cta-subtitle">Track members, coordinate events, and keep everything organized with SyncClear.</p>
+      <ul class="auth-cta-list">
+        <li>Member directory and profiles</li>
+        <li>Announcements and updates</li>
+        <li>Event coordination and reporting</li>
+      </ul>
+      <div class="auth-cta-actions">
+        <button type="button" class="btn-primary" id="cta-primary" onclick="toggleForms()">Create an account</button>
+        <a class="btn-secondary" href="/">Back to homepage</a>
+      </div>
+    </aside>
   </div>
 
   <script>
+    function updateCta() {
+      const regForm = document.getElementById('register-form');
+      const primary = document.getElementById('cta-primary');
+      const title = document.getElementById('cta-title');
+      const subtitle = document.getElementById('cta-subtitle');
+      if (!regForm || !primary || !title || !subtitle) return;
+
+      const isRegister = !regForm.classList.contains('hidden');
+      primary.innerText = isRegister ? 'Sign in' : 'Create an account';
+      title.innerText = isRegister ? 'Already have an account?' : 'Manage your student org in one place';
+      subtitle.innerText = isRegister
+        ? 'Sign in to access your dashboard and continue where you left off.'
+        : 'Track members, coordinate events, and keep everything organized with SyncClear.';
+    }
+
     function toggleForms() {
       const regForm = document.getElementById('register-form');
       const logForm = document.getElementById('login-form');
@@ -76,7 +111,10 @@
       regForm.classList.toggle('hidden');
       logForm.classList.toggle('hidden');
       subtitle.innerText = regForm.classList.contains('hidden') ? 'Welcome back to SyncClear' : 'Join your student organization platform';
+      updateCta();
     }
+
+    updateCta();
   </script>
 </body>
 </html>
