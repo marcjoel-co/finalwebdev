@@ -49,7 +49,7 @@ router.get('/students/list', requireRole(representativeRoles), async (req, res, 
        JOIN sections s ON u.section_id = s.id
        LEFT JOIN requirement_assignments ra ON ra.student_id = u.id
        LEFT JOIN requirements r ON r.id = ra.requirement_id
-       WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative', 'executive')
+       WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative')
        GROUP BY u.id, u.student_id, u.full_name, u.email, u.role, u.clearance_status, s.section_name
        ORDER BY u.full_name`,
       [sectionId]
@@ -66,11 +66,12 @@ router.post('/requirements/review', requireRole(representativeRoles), async (req
   const status = String(req.body.submission_status || '');
   const note = String(req.body.reviewed_note || '').trim() || null;
   const requestedSectionId = Number.parseInt(req.body.section_id, 10) || 0;
+  const returnTo = String(req.body.return_to || '').replace(/[^a-z0-9/?&=_-]/gi, '') || '';
   const sectionId = isExecutive(req.session.user) ? requestedSectionId : req.session.user.sectionId;
 
-  if (!assignmentId || !['verified', 'rejected'].includes(status)) {
+  if (!assignmentId || !['verified', 'rejected', 'pending'].includes(status)) {
     req.flash('error', 'Invalid review action.');
-    return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
+    return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
   }
 
   try {
@@ -95,7 +96,7 @@ router.post('/requirements/review', requireRole(representativeRoles), async (req
          JOIN users u ON u.id = ra.student_id
          JOIN requirements r ON r.id = ra.requirement_id
          SET ra.submission_status = ?, ra.reviewed_note = ?, ra.reviewed_at = NOW(), ra.reviewed_by = ?
-         WHERE ra.id = ? AND r.requirement_type = 'requirement' AND ra.submission_status = 'submitted'${guard}`,
+         WHERE ra.id = ? AND r.requirement_type = 'requirement' AND ra.submission_status IN ('pending', 'submitted', 'verified', 'rejected')${guard}`,
         params
       );
 
@@ -115,11 +116,11 @@ router.post('/requirements/review', requireRole(representativeRoles), async (req
 
     if (!reviewed) {
       req.flash('error', 'Submission not found or already reviewed.');
-      return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
+      return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
     }
 
     req.flash('success', 'Requirement submission reviewed.');
-    return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
+    return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=requirement` : '?type=requirement'}`);
   } catch (error) {
     return next(error);
   }
@@ -129,12 +130,14 @@ router.post('/requirements/payment', requireRole(representativeRoles), async (re
   const assignmentId = Number.parseInt(req.body.assignment_id, 10);
   const status = String(req.body.status || '');
   const note = String(req.body.reviewed_note || '').trim() || null;
+  const amount = Number.parseFloat(req.body.amount || 0);
   const requestedSectionId = Number.parseInt(req.body.section_id, 10) || 0;
+  const returnTo = String(req.body.return_to || '').replace(/[^a-z0-9/?&=_-]/gi, '') || '';
   const sectionId = isExecutive(req.session.user) ? requestedSectionId : req.session.user.sectionId;
 
   if (!assignmentId || !['paid', 'unpaid'].includes(status)) {
     req.flash('error', 'Invalid payment update.');
-    return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
+    return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
   }
 
   try {
@@ -148,7 +151,7 @@ router.post('/requirements/payment', requireRole(representativeRoles), async (re
       );
 
       const submissionStatus = status === 'paid' ? 'verified' : 'rejected';
-      const params = [status, status, submissionStatus, note, req.session.user.id, assignmentId];
+      const params = [status, status, submissionStatus, note, req.session.user.id, amount, assignmentId];
       let guard = '';
       if (sectionId) {
         guard = ' AND u.section_id = ?';
@@ -164,7 +167,8 @@ router.post('/requirements/payment', requireRole(representativeRoles), async (re
              ra.submission_status = ?,
              ra.reviewed_note = ?,
              ra.reviewed_at = NOW(),
-             ra.reviewed_by = ?
+             ra.reviewed_by = ?,
+             r.amount = ?
          WHERE ra.id = ? AND r.requirement_type IN ('payment', 'fine')${guard}`,
         params
       );
@@ -185,11 +189,11 @@ router.post('/requirements/payment', requireRole(representativeRoles), async (re
 
     if (!reviewed) {
       req.flash('error', 'Payment task not found.');
-      return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
+      return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
     }
 
     req.flash('success', 'Payment status updated.');
-    return res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
+    return res.redirect(returnTo || `/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
   } catch (error) {
     return next(error);
   }

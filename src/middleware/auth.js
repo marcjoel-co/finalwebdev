@@ -1,6 +1,6 @@
 export const executiveRoles = ['admin', 'executive'];
 export const representativeRoles = ['admin', 'executive', 'rep', 'representative'];
-export const studentRoles = ['student', 'rep', 'representative', 'executive'];
+export const studentRoles = ['student', 'rep', 'representative'];
 
 export function requireAuth(req, res, next) {
   if (!req.session.user) {

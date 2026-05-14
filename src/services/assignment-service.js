@@ -18,7 +18,7 @@ export async function assignRequirementToScope(db, requirementId, sectionIds = [
        SELECT ?, id
        FROM users
        WHERE section_id IN (${placeholders})
-         AND role IN ('student', 'rep', 'representative', 'executive')`,
+         AND role IN ('student', 'rep', 'representative')`,
       [requirementId, ...sectionIds]
     );
     return;
@@ -29,7 +29,7 @@ export async function assignRequirementToScope(db, requirementId, sectionIds = [
      SELECT ?, id
      FROM users
      WHERE section_id IS NOT NULL
-       AND role IN ('student', 'rep', 'representative', 'executive')`,
+       AND role IN ('student', 'rep', 'representative')`,
     [requirementId]
   );
 }

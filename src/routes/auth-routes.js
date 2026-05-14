@@ -21,7 +21,7 @@ router.get('/', async (req, res, next) => {
     const [[summary]] = await pool.execute(
       `SELECT
          (SELECT COUNT(*) FROM sections) AS section_count,
-         (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative', 'executive')) AS member_count,
+         (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative')) AS member_count,
          (SELECT COUNT(*) FROM users WHERE clearance_status = 'cleared' AND section_id IS NOT NULL) AS cleared_count,
          (SELECT COUNT(*) FROM requirement_assignments ra JOIN requirements r ON r.id = ra.requirement_id WHERE r.requirement_type = 'requirement' AND ra.submission_status = 'submitted') AS pending_reviews,
          (SELECT COALESCE(SUM(r.amount), 0) FROM requirement_assignments ra JOIN requirements r ON r.id = ra.requirement_id WHERE r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid') AS collected_funds`
@@ -35,7 +35,7 @@ router.get('/', async (req, res, next) => {
          COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
          COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid
        FROM sections s
-       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
        LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
        LEFT JOIN requirements r ON r.id = ra.requirement_id
        GROUP BY s.id, s.section_name

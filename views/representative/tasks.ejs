@@ -1,17 +1,26 @@
 <%- include('../partials/representative-header', { title, active, sectionId }) %>
 <%
-const typeLabel = (type) => type === 'payment' ? 'Payment' : type === 'fine' ? 'Fine' : 'Requirement';
+const typeLabel = (type) => type === 'fine' ? 'Fine' : 'Requirement';
 const dueLabel = (value) => value ? new Date(value).toLocaleDateString() : 'No due date';
-const isMoney = (task) => ['payment', 'fine'].includes(task.requirement_type);
-const needsReview = (task) => task.requirement_type === 'requirement' && task.submission_status === 'submitted';
-const needsPaymentReview = (task) => isMoney(task);
+const isMoney = (task) => task.requirement_type === 'fine' && task.amount > 0;
 const counts = tasks.reduce((total, task) => {
   total.all += 1;
   if (task.submission_status === 'submitted') total.submitted += 1;
-  if (task.status === 'unpaid' && isMoney(task)) total.unpaid += 1;
-  if (task.submission_status === 'verified' || task.status === 'paid') total.done += 1;
+  if (task.status === 'unpaid' && task.requirement_type === 'fine' && task.amount > 0) total.unpaid += 1;
+  if (task.submission_status === 'verified' || (task.status === 'paid' && task.requirement_type === 'fine')) total.done += 1;
   return total;
 }, { all: 0, submitted: 0, unpaid: 0, done: 0 });
+
+// Build return URL with current filters
+const buildReturnUrl = () => {
+  const params = new URLSearchParams();
+  params.append('id', sectionId);
+  if (filters.type) params.append('type', filters.type);
+  if (filters.status) params.append('status', filters.status);
+  if (filters.student) params.append('student', filters.student);
+  return `/representative/tasks?${params.toString()}`;
+};
+const returnUrl = buildReturnUrl();
 %>
 <div class="page-top rep-tasks-hero">
   <div class="page-title">
@@ -29,24 +38,41 @@ const counts = tasks.reduce((total, task) => {
 </section>
 
 <section class="panel rep-review-panel">
-  <form class="filter-bar rep-review-filter" method="GET">
+  <form class="filter-bar rep-review-filter rep-filter-toggles" method="GET" id="filterForm">
     <input type="hidden" name="id" value="<%= sectionId %>">
-    <select name="type">
-      <option value="">All types</option>
-      <option value="requirement" <%= filters.type === 'requirement' ? 'selected' : '' %>>Requirement</option>
-      <option value="payment" <%= filters.type === 'payment' ? 'selected' : '' %>>Payment</option>
-      <option value="fine" <%= filters.type === 'fine' ? 'selected' : '' %>>Fine</option>
+    <% if (filters.type) { %><input type="hidden" name="type" value="<%= filters.type %>"><% } %>
+    <% if (filters.status) { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
+    <% if (filters.student) { %><input type="hidden" name="student" value="<%= filters.student %>"><% } %>
+    
+    <!-- Type Toggle Buttons -->
+    <div class="filter-group">
+      <span class="filter-label">Type:</span>
+      <div class="toggle-buttons">
+        <button type="submit" name="type" value="" class="toggle-btn <%= !filters.type ? 'active' : '' %>">All</button>
+        <button type="submit" name="type" value="requirement" class="toggle-btn <%= filters.type === 'requirement' ? 'active' : '' %>">Requirement</button>
+        <button type="submit" name="type" value="fine" class="toggle-btn <%= filters.type === 'fine' ? 'active' : '' %>">Fine</button>
+      </div>
+    </div>
+    
+    <!-- Status Toggle Buttons -->
+    <div class="filter-group">
+      <span class="filter-label">Status:</span>
+      <div class="toggle-buttons">
+        <button type="submit" name="status" value="" class="toggle-btn <%= !filters.status ? 'active' : '' %>">All</button>
+        <button type="submit" name="status" value="complied" class="toggle-btn <%= filters.status === 'complied' ? 'active' : '' %>">Complied</button>
+        <button type="submit" name="status" value="pending" class="toggle-btn <%= filters.status === 'pending' ? 'active' : '' %>">Pending</button>
+      </div>
+    </div>
+
+    <!-- Student Dropdown (kept as dropdown for space) -->
+    <select name="student" class="filter-select" onchange="this.form.submit()">
+      <option value="">All students</option>
+      <% students.forEach((student) => { %>
+        <option value="<%= student.id %>" <%= filters.student == student.id ? 'selected' : '' %>><%= student.full_name %> (<%= student.student_id || 'No ID' %>)</option>
+      <% }); %>
     </select>
-    <select name="status">
-      <option value="">All statuses</option>
-      <option value="submitted" <%= filters.status === 'submitted' ? 'selected' : '' %>>Submitted</option>
-      <option value="pending" <%= filters.status === 'pending' ? 'selected' : '' %>>Pending upload</option>
-      <option value="verified" <%= filters.status === 'verified' ? 'selected' : '' %>>Verified</option>
-      <option value="rejected" <%= filters.status === 'rejected' ? 'selected' : '' %>>Rejected</option>
-      <option value="unpaid" <%= filters.status === 'unpaid' ? 'selected' : '' %>>Unpaid</option>
-      <option value="paid" <%= filters.status === 'paid' ? 'selected' : '' %>>Paid</option>
-    </select>
-    <button class="btn small" type="submit">Filter</button>
+    
+    <!-- Reset Button -->
     <a class="btn-outline small" href="/representative/tasks?id=<%= sectionId %>">Reset</a>
   </form>
 
@@ -72,7 +98,7 @@ const counts = tasks.reduce((total, task) => {
           <div class="rep-review-task">
             <div class="rep-review-title-line">
               <h2><%= task.requirement_name %></h2>
-              <span class="badge <%= task.requirement_type === 'fine' ? 'red' : task.requirement_type === 'payment' ? 'yellow' : 'submitted' %>"><%= typeLabel(task.requirement_type) %></span>
+              <span class="badge <%= task.requirement_type === 'fine' ? 'red' : 'submitted' %>"><%= typeLabel(task.requirement_type) %></span>
             </div>
             <% if (task.description) { %><p><%= task.description %></p><% } %>
             <div class="rep-review-meta">
@@ -83,8 +109,34 @@ const counts = tasks.reduce((total, task) => {
 
           <div class="rep-review-proof">
             <div>
-              <span class="badge <%= task.submission_status %>"><%= task.submission_status %></span>
-              <% if (isMoney(task)) { %><span class="badge <%= task.status %>"><%= task.status %></span><% } %>
+              <% 
+                let statusDisplay = 'pending';
+                let statusClass = 'pending';
+                if (task.requirement_type === 'requirement') {
+                  if (task.submission_status === 'verified') {
+                    statusDisplay = 'verified';
+                    statusClass = 'verified';
+                  } else if (task.submission_status === 'submitted') {
+                    statusDisplay = 'complied';
+                    statusClass = 'complied';
+                  } else if (task.submission_status === 'rejected') {
+                    statusDisplay = 'pending';
+                    statusClass = 'pending';
+                  } else {
+                    statusDisplay = 'pending';
+                    statusClass = 'pending';
+                  }
+                } else {
+                  if (task.status === 'paid') {
+                    statusDisplay = 'complied';
+                    statusClass = 'complied';
+                  } else {
+                    statusDisplay = 'pending';
+                    statusClass = 'pending';
+                  }
+                }
+              %>
+              <span class="badge <%= statusClass %>"><%= statusDisplay.toUpperCase() %></span>
             </div>
             <% if (task.submission_path) { %>
               <a class="btn-outline small" target="_blank" href="/<%= task.submission_path %>">Preview / Download</a>
@@ -96,31 +148,50 @@ const counts = tasks.reduce((total, task) => {
           </div>
         </div>
 
-        <div class="rep-review-actions">
-          <% if (needsReview(task)) { %>
-            <form action="/api/requirements/review" method="POST" onsubmit="return confirm('Save this review?');">
-              <input type="hidden" name="assignment_id" value="<%= task.assignment_id %>">
-              <input type="hidden" name="section_id" value="<%= sectionId %>">
-              <textarea name="reviewed_note" placeholder="Optional review note"></textarea>
-              <div>
-                <button class="btn small" type="submit" name="submission_status" value="verified">Verify</button>
-                <button class="btn-danger small" type="submit" name="submission_status" value="rejected">Reject</button>
-              </div>
-            </form>
-          <% } else if (needsPaymentReview(task)) { %>
+        <% if (task.requirement_type === 'requirement') { %>
+          <% if (task.submission_status === 'verified') { %>
+            <div class="rep-review-actions">
+              <form action="/api/requirements/review" method="POST" onsubmit="return confirm('Unverify this requirement?');">
+                <input type="hidden" name="assignment_id" value="<%= task.assignment_id %>">
+                <input type="hidden" name="section_id" value="<%= sectionId %>">
+                <input type="hidden" name="return_to" value="<%= returnUrl %>">
+                <div>
+                  <button class="btn-danger small" type="submit" name="submission_status" value="pending">Unverify</button>
+                </div>
+              </form>
+            </div>
+          <% } else if (['submitted', 'rejected', 'pending'].includes(task.submission_status)) { %>
+            <div class="rep-review-actions">
+              <form action="/api/requirements/review" method="POST" onsubmit="return confirm('Save this review?');">
+                <input type="hidden" name="assignment_id" value="<%= task.assignment_id %>">
+                <input type="hidden" name="section_id" value="<%= sectionId %>">
+                <input type="hidden" name="return_to" value="<%= returnUrl %>">
+                <textarea name="reviewed_note" placeholder="Optional review note"><%= task.reviewed_note || '' %></textarea>
+                <div>
+                  <button class="btn small" type="submit" name="submission_status" value="verified">Verify</button>
+                  <button class="btn-danger small" type="submit" name="submission_status" value="rejected">Reject</button>
+                </div>
+              </form>
+            </div>
+          <% } %>
+        <% } else if (isMoney(task)) { %>
+          <div class="rep-review-actions">
             <form action="/api/requirements/payment" method="POST" onsubmit="return confirm('Save this payment review?');">
               <input type="hidden" name="assignment_id" value="<%= task.assignment_id %>">
               <input type="hidden" name="section_id" value="<%= sectionId %>">
+              <input type="hidden" name="return_to" value="<%= returnUrl %>">
+              <div class="form-group">
+                <label>Amount (PHP)</label>
+                <input type="number" name="amount" value="<%= Number(task.amount || 0).toFixed(2) %>" step="0.01" min="0" required>
+              </div>
               <textarea name="reviewed_note" placeholder="Optional transaction comment"><%= task.reviewed_note || '' %></textarea>
               <div>
-                <button class="btn small" type="submit" name="status" value="paid">Verify Paid</button>
+                <button class="btn small" type="submit" name="status" value="paid">Mark Paid</button>
                 <button class="btn-danger small" type="submit" name="status" value="unpaid">Mark Unpaid</button>
               </div>
             </form>
-          <% } else { %>
-            <span class="muted">No action needed.</span>
-          <% } %>
-        </div>
+          </div>
+        <% } %>
       </article>
     <% }) %>
 
@@ -132,4 +203,130 @@ const counts = tasks.reduce((total, task) => {
     <% } %>
   </div>
 </section>
-<%- include('../partials/app-footer') %>
+
+<style>
+.rep-filter-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1rem;
+  background-color: rgba(255, 255, 255, 0.02);
+  border-radius: 6px;
+}
+
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.filter-label {
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+.toggle-buttons {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.toggle-btn {
+  padding: 0.5rem 1rem;
+  border: 1px solid #3a4152;
+  background-color: #2a3142;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.toggle-btn:hover {
+  background-color: #3a4152;
+  border-color: #4a5162;
+}
+
+.toggle-btn.active {
+  background-color: #4a9d6f;
+  color: white;
+  border-color: #4a9d6f;
+}
+
+.filter-select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #3a4152;
+  background-color: #2a3142;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.filter-select:focus {
+  outline: none;
+  border-color: #4a6fa5;
+  box-shadow: 0 0 0 2px rgba(74, 111, 165, 0.2);
+}
+
+.active-filter {
+  background-color: #4a9d6f !important;
+  color: white !important;
+  border-color: #4a9d6f !important;
+}
+
+.active-filter:hover {
+  background-color: #3a8d5f !important;
+}
+
+@media (max-width: 768px) {
+  .rep-filter-toggles {
+    gap: 1rem;
+  }
+  
+  .toggle-btn {
+    padding: 0.4rem 0.8rem;
+    font-size: 0.85rem;
+  }
+}
+</style>
+
+<script>
+// Preserve filters and scroll position when filtering
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.querySelector('#filterForm');
+  const filterButtons = document.querySelectorAll('.toggle-btn');
+  
+  // Add click handler to all filter buttons to preserve other filters
+  filterButtons.forEach(button => {
+    button.addEventListener('click', function(e) {
+      // Don't prevent default, just preserve other filter values
+      const formData = new FormData(form);
+      
+      // Store scroll position
+      sessionStorage.setItem('taskListScrollPos', window.scrollY);
+    });
+  });
+  
+  // Restore scroll position if it was saved
+  const savedScrollPos = sessionStorage.getItem('taskListScrollPos');
+  if (savedScrollPos) {
+    window.scrollTo(0, parseInt(savedScrollPos));
+    sessionStorage.removeItem('taskListScrollPos');
+  }
+  
+  // Save scroll position before form submission
+  if (form) {
+    form.addEventListener('submit', function() {
+      sessionStorage.setItem('taskListScrollPos', window.scrollY);
+    });
+  }
+});
+</script>
+
+<%= include('../partials/app-footer') %>

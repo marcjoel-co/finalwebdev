@@ -1,4 +1,4 @@
-import express from 'express';
+\import express from 'express';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'path';
@@ -221,7 +221,7 @@ router.get('/dashboard', async (req, res, next) => {
       const result = await query(
         `SELECT
            (SELECT COUNT(*) FROM sections) AS section_count,
-           (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative', 'executive')) AS member_count,
+           (SELECT COUNT(*) FROM users WHERE section_id IS NOT NULL AND role IN ('student', 'rep', 'representative')) AS member_count,
            (SELECT COUNT(*) FROM requirement_assignments ra JOIN requirements r ON r.id = ra.requirement_id WHERE r.requirement_type = 'requirement' AND ra.submission_status = 'submitted') AS pending_reviews`
       );
       if (result && result[0]) {
@@ -246,7 +246,7 @@ router.get('/dashboard', async (req, res, next) => {
          FROM sections s
          LEFT JOIN representatives reps ON reps.section_id = s.id
          LEFT JOIN users rep ON rep.id = reps.user_id
-         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
          LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
          LEFT JOIN requirements r ON r.id = ra.requirement_id
          GROUP BY s.id, s.section_name
@@ -292,7 +292,7 @@ router.get('/sections', async (req, res, next) => {
        FROM sections s
        LEFT JOIN representatives reps ON reps.section_id = s.id
        LEFT JOIN users rep ON rep.id = reps.user_id
-       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+       LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
        LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
        LEFT JOIN requirements r ON r.id = ra.requirement_id
        GROUP BY s.id, s.section_name, s.year_level, rep.full_name
@@ -308,7 +308,7 @@ router.get('/students', async (req, res, next) => {
   try {
     const sections = await query('SELECT id, section_name FROM sections ORDER BY section_name');
     const paginationInput = getPagination(req.query, { pageSize: 10 });
-    const where = ["u.section_id IS NOT NULL", "u.role IN ('student', 'rep', 'representative', 'executive')"];
+    const where = ["u.section_id IS NOT NULL", "u.role IN ('student', 'rep', 'representative')"];
     const params = [];
     const having = [];
 
@@ -326,7 +326,7 @@ router.get('/students', async (req, res, next) => {
       where.push('u.section_id = ?');
       params.push(sectionId);
     }
-    if (['student', 'rep', 'representative', 'executive'].includes(role)) {
+    if (['student', 'rep', 'representative'].includes(role)) {
       where.push('u.role = ?');
       params.push(role);
     }
@@ -404,7 +404,7 @@ async function renderTasks(req, res, next) {
   try {
     const sections = await query('SELECT id, section_name FROM sections ORDER BY section_name');
     const paginationInput = getPagination(req.query, { pageSize: 10 });
-    const type = ['requirement', 'payment', 'fine'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
+    const type = ['requirement', 'fine'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
     const status = String(req.query.status || '');
     const due = String(req.query.due || '');
     const sectionId = intValue(req.query.section_id);
@@ -421,18 +421,18 @@ async function renderTasks(req, res, next) {
     if (status === 'pending') {
       having.push(`(
         (requirement_type = 'requirement' AND verified_count < assigned_count)
-        OR (requirement_type IN ('payment', 'fine') AND paid_count < assigned_count)
+        OR (requirement_type = 'fine' AND paid_count < assigned_count)
       )`);
     }
     if (status === 'submitted') having.push('submitted_count > 0');
     if (status === 'complete') {
       having.push(`assigned_count > 0 AND (
         (requirement_type = 'requirement' AND verified_count = assigned_count)
-        OR (requirement_type IN ('payment', 'fine') AND paid_count = assigned_count)
+        OR (requirement_type = 'fine' AND paid_count = assigned_count)
       )`);
     }
-    if (status === 'unpaid') having.push("requirement_type IN ('payment', 'fine') AND paid_count < assigned_count");
-    if (status === 'paid') having.push("requirement_type IN ('payment', 'fine') AND assigned_count > 0 AND paid_count = assigned_count");
+    if (status === 'unpaid') having.push("requirement_type = 'fine' AND paid_count < assigned_count");
+    if (status === 'paid') having.push("requirement_type = 'fine' AND assigned_count > 0 AND paid_count = assigned_count");
 
     if (due === 'overdue') having.push('r.due_date IS NOT NULL AND r.due_date < CURDATE()');
     if (due === 'upcoming') having.push('r.due_date IS NOT NULL AND r.due_date >= CURDATE()');
@@ -487,7 +487,7 @@ async function renderTasks(req, res, next) {
 router.get('/tasks', renderTasks);
 router.get('/task', (req, res) => res.redirect('/executive/tasks'));
 router.get('/requirements', (req, res) => res.redirect('/executive/tasks?type=requirement'));
-router.get('/payments', (req, res) => res.redirect('/executive/tasks?type=payment'));
+router.get('/payments', (req, res) => res.redirect('/executive/tasks?type=fine'));
 router.get('/fines', (req, res) => res.redirect('/executive/tasks?type=fine'));
 
 router.get('/student-actions', async (req, res, next) => {
@@ -567,7 +567,7 @@ router.get('/accomplishments', async (req, res, next) => {
          FROM sections s
          LEFT JOIN representatives reps ON reps.section_id = s.id
          LEFT JOIN users rep ON rep.id = reps.user_id
-         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative', 'executive')
+         LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
          LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
          LEFT JOIN requirements r ON r.id = ra.requirement_id
          GROUP BY s.id, s.section_name
@@ -694,8 +694,13 @@ router.post('/actions', upload.any(), async (req, res, next) => {
       const dueDate = String(req.body.due_date || '').trim() || null;
       const sectionIds = await selectedSectionIds(req.body.section_ids);
 
-      if (!name || !['requirement', 'payment', 'fine'].includes(type) || amount < 0 || (type !== 'requirement' && amount <= 0)) {
+      if (!name || !['requirement', 'payment', 'fine'].includes(type) || amount < 0) {
         req.flash('error', 'Enter a valid task.');
+        return res.redirect(`/executive/${returnTo(req.body)}`);
+      }
+
+      if (type !== 'requirement' && amount <= 0) {
+        req.flash('error', `A valid amount (greater than 0) is required for ${type === 'payment' ? 'payments' : 'fines'}.`);
         return res.redirect(`/executive/${returnTo(req.body)}`);
       }
 

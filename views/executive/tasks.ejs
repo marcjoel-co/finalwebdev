@@ -1,6 +1,6 @@
 <%- include('../partials/executive-header', { title, active }) %>
 <%
-const typeLabel = (type) => type === 'payment' ? 'Payment' : type === 'fine' ? 'Fine' : 'Requirement';
+const typeLabel = (type) => type === 'fine' ? 'Fine' : 'Requirement';
 const statusText = (task) => {
   if (task.requirement_type === 'requirement') {
     if (Number(task.assigned_count) > 0 && Number(task.verified_count) === Number(task.assigned_count)) return 'Complete';
@@ -46,8 +46,8 @@ const dateValue = (value) => {
       </select>
     </div>
     <div>
-      <label>Amount</label>
-      <input type="number" name="amount" min="0" step="0.01" value="0">
+      <label>Amount (Optional)</label>
+      <input type="number" name="amount" min="0" step="0.01" placeholder="Required for fines and payments">
     </div>
     <div>
       <label>Due Date</label>
@@ -67,34 +67,50 @@ const dateValue = (value) => {
 <section class="panel">
   <div class="task-list-head">
     <h2 class="panel-title compact-title">Task Status</h2>
-    <form class="filter-bar task-filter-bar" method="GET">
-      <select name="type">
-        <option value="">All types</option>
-        <option value="requirement" <%= filters.type === 'requirement' ? 'selected' : '' %>>Requirement</option>
-        <option value="payment" <%= filters.type === 'payment' ? 'selected' : '' %>>Payment</option>
-        <option value="fine" <%= filters.type === 'fine' ? 'selected' : '' %>>Fine</option>
-      </select>
-      <select name="section_id">
+    <form class="filter-bar task-filter-bar exec-filter-toggles" method="GET">
+      <!-- Type Toggle Buttons -->
+      <div class="filter-group">
+        <span class="filter-label">Type:</span>
+        <div class="toggle-buttons">
+          <button type="submit" name="type" value="" class="toggle-btn <%= !filters.type ? 'active' : '' %>">All</button>
+          <button type="submit" name="type" value="requirement" class="toggle-btn <%= filters.type === 'requirement' ? 'active' : '' %>">Requirement</button>
+          <button type="submit" name="type" value="fine" class="toggle-btn <%= filters.type === 'fine' ? 'active' : '' %>">Fine</button>
+        </div>
+      </div>
+      
+      <!-- Status Toggle Buttons -->
+      <div class="filter-group">
+        <span class="filter-label">Status:</span>
+        <div class="toggle-buttons">
+          <button type="submit" name="status" value="" class="toggle-btn <%= !filters.status ? 'active' : '' %>">All</button>
+          <button type="submit" name="status" value="pending" class="toggle-btn <%= filters.status === 'pending' ? 'active' : '' %>">Pending</button>
+          <button type="submit" name="status" value="submitted" class="toggle-btn <%= filters.status === 'submitted' ? 'active' : '' %>">Submitted</button>
+          <button type="submit" name="status" value="complete" class="toggle-btn <%= filters.status === 'complete' ? 'active' : '' %>">Complete</button>
+          <button type="submit" name="status" value="unpaid" class="toggle-btn <%= filters.status === 'unpaid' ? 'active' : '' %>">Unpaid</button>
+          <button type="submit" name="status" value="paid" class="toggle-btn <%= filters.status === 'paid' ? 'active' : '' %>">Paid</button>
+        </div>
+      </div>
+      
+      <!-- Section Dropdown -->
+      <select name="section_id" class="filter-select">
         <option value="">All sections</option>
         <% sections.forEach((section) => { %>
           <option value="<%= section.id %>" <%= Number(filters.sectionId) === Number(section.id) ? 'selected' : '' %>><%= section.section_name %></option>
         <% }) %>
       </select>
-      <select name="status">
-        <option value="">All statuses</option>
-        <option value="pending" <%= filters.status === 'pending' ? 'selected' : '' %>>Pending / unpaid</option>
-        <option value="submitted" <%= filters.status === 'submitted' ? 'selected' : '' %>>Has submissions</option>
-        <option value="complete" <%= filters.status === 'complete' ? 'selected' : '' %>>Complete / paid</option>
-        <option value="unpaid" <%= filters.status === 'unpaid' ? 'selected' : '' %>>Unpaid money tasks</option>
-        <option value="paid" <%= filters.status === 'paid' ? 'selected' : '' %>>Paid money tasks</option>
-      </select>
-      <select name="due">
-        <option value="">Any due date</option>
-        <option value="overdue" <%= filters.due === 'overdue' ? 'selected' : '' %>>Overdue</option>
-        <option value="upcoming" <%= filters.due === 'upcoming' ? 'selected' : '' %>>Upcoming</option>
-        <option value="none" <%= filters.due === 'none' ? 'selected' : '' %>>No due date</option>
-      </select>
-      <button class="btn small" type="submit">Filter</button>
+      
+      <!-- Due Date Toggle -->
+      <div class="filter-group">
+        <span class="filter-label">Due:</span>
+        <div class="toggle-buttons">
+          <button type="submit" name="due" value="" class="toggle-btn <%= !filters.due ? 'active' : '' %>">Any</button>
+          <button type="submit" name="due" value="overdue" class="toggle-btn <%= filters.due === 'overdue' ? 'active' : '' %>">Overdue</button>
+          <button type="submit" name="due" value="upcoming" class="toggle-btn <%= filters.due === 'upcoming' ? 'active' : '' %>">Upcoming</button>
+          <button type="submit" name="due" value="none" class="toggle-btn <%= filters.due === 'none' ? 'active' : '' %>">No date</button>
+        </div>
+      </div>
+      
+      <!-- Reset Button -->
       <a class="btn-outline small" href="/executive/tasks">Reset</a>
     </form>
   </div>
@@ -119,27 +135,7 @@ const dateValue = (value) => {
             </td>
             <td><%= task.scoped_sections || 'All sections' %></td>
             <td class="action-stack">
-              <details>
-                <summary class="btn-outline small">Edit</summary>
-                <form class="inline-edit task-edit-form" action="/executive/actions" method="POST">
-                  <input type="hidden" name="action" value="update_requirement">
-                  <input type="hidden" name="requirement_id" value="<%= task.id %>">
-                  <input type="hidden" name="return_to" value="tasks">
-                  <input type="text" name="requirement_name" value="<%= task.requirement_name %>" required>
-                  <select name="requirement_type" required>
-                    <option value="requirement" <%= task.requirement_type === 'requirement' ? 'selected' : '' %>>Requirement</option>
-                    <option value="payment" <%= task.requirement_type === 'payment' ? 'selected' : '' %>>Payment</option>
-                    <option value="fine" <%= task.requirement_type === 'fine' ? 'selected' : '' %>>Fine</option>
-                  </select>
-                  <input type="number" name="amount" min="0" step="0.01" value="<%= task.amount %>">
-                  <input type="date" name="due_date" value="<%= dateValue(task.due_date) %>">
-                  <textarea name="description"><%= task.description || '' %></textarea>
-                  <div class="checkbox-row">
-                    <% sections.forEach((section) => { %><label><input type="checkbox" name="section_ids" value="<%= section.id %>" <%= scopedIds.includes(String(section.id)) ? 'checked' : '' %>> <%= section.section_name %></label><% }) %>
-                  </div>
-                  <button class="btn small" type="submit">Save</button>
-                </form>
-              </details>
+              <button class="btn-outline small" onclick="openTaskModal(<%= task.id %>)">Edit</button>
               <form action="/executive/actions" method="POST" onsubmit="return confirm('Delete this task and all related assignments?');">
                 <input type="hidden" name="action" value="delete_requirement">
                 <input type="hidden" name="requirement_id" value="<%= task.id %>">
@@ -157,4 +153,422 @@ const dateValue = (value) => {
   </div>
   <%- include('../partials/pagination', { pagination, pageUrl }) %>
 </section>
+
+<!-- Task Edit Modal -->
+<div id="taskModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>Edit Task</h2>
+      <button class="modal-close" onclick="closeTaskModal()">&times;</button>
+    </div>
+    <form id="taskEditForm" class="modal-form" action="/executive/actions" method="POST">
+      <input type="hidden" name="action" value="update_requirement">
+      <input type="hidden" name="requirement_id" id="modalTaskId">
+      <input type="hidden" name="return_to" value="tasks">
+      
+      <div class="form-group">
+        <label>Task Name</label>
+        <input type="text" name="requirement_name" id="modalTaskName" required>
+      </div>
+      
+      <div class="form-group">
+        <label>Requirement Type</label>
+        <select name="requirement_type" id="modalTaskType" required>
+          <option value="requirement">Requirement</option>
+          <option value="payment">Payment</option>
+          <option value="fine">Fine</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Amount (Optional)</label>
+        <input type="number" name="amount" id="modalTaskAmount" min="0" step="0.01" placeholder="Required for fines and payments">
+      </div>
+      
+      <div class="form-group">
+        <label>Due Date</label>
+        <input type="date" name="due_date" id="modalTaskDueDate">
+      </div>
+      
+      <div class="form-group">
+        <label>Description</label>
+        <textarea name="description" id="modalTaskDescription"></textarea>
+      </div>
+      
+      <div class="form-group">
+        <label>Assign To Sections</label>
+        <div class="checkbox-row" id="modalSectionCheckboxes">
+          <!-- Will be populated by JavaScript -->
+        </div>
+      </div>
+      
+      <div class="modal-actions">
+        <button class="btn" type="submit">Save</button>
+        <button class="btn-outline" type="button" onclick="closeTaskModal()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+// Store section data for the modal
+const sections = <%- JSON.stringify(sections) %>;
+const tasks = <%- JSON.stringify(tasks) %>;
+
+function openTaskModal(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task) return;
+  
+  // Populate form fields
+  document.getElementById('modalTaskId').value = taskId;
+  document.getElementById('modalTaskName').value = task.requirement_name;
+  document.getElementById('modalTaskType').value = task.requirement_type;
+  document.getElementById('modalTaskAmount').value = task.amount;
+  document.getElementById('modalTaskDescription').value = task.description || '';
+  
+  // Set due date
+  const dueDate = task.due_date ? new Date(task.due_date).toISOString().slice(0, 10) : '';
+  document.getElementById('modalTaskDueDate').value = dueDate;
+  
+  // Populate section checkboxes
+  const scopedIds = String(task.scoped_section_ids || '').split(',').filter(Boolean).map(Number);
+  const checkboxesContainer = document.getElementById('modalSectionCheckboxes');
+  checkboxesContainer.innerHTML = '';
+  sections.forEach((section) => {
+    const isChecked = scopedIds.includes(Number(section.id));
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'section_ids';
+    checkbox.value = section.id;
+    checkbox.checked = isChecked;
+    label.appendChild(checkbox);
+    label.appendChild(document.createTextNode(' ' + section.section_name));
+    checkboxesContainer.appendChild(label);
+  });
+  
+  // Show modal
+  document.getElementById('taskModal').style.display = 'flex';
+}
+
+function closeTaskModal() {
+  document.getElementById('taskModal').style.display = 'none';
+}
+
+// Close modal when clicking outside of it
+window.onclick = function(event) {
+  const modal = document.getElementById('taskModal');
+  if (event.target === modal) {
+    modal.style.display = 'none';
+  }
+}
+
+// Handle amount field requirement based on requirement type
+function updateAmountRequirement() {
+  const forms = document.querySelectorAll('form[action="/executive/actions"]');
+  forms.forEach((form) => {
+    const typeSelect = form.querySelector('select[name="requirement_type"]');
+    const amountInput = form.querySelector('input[name="amount"]');
+    
+    if (!typeSelect || !amountInput) return;
+    
+    const updateRequired = () => {
+      const type = typeSelect.value;
+      if (type === 'fine' || type === 'payment') {
+        amountInput.required = true;
+        amountInput.min = '0.01'; // Ensure amount > 0
+        // Set data attribute for form validation
+        amountInput.dataset.required = 'true';
+      } else {
+        amountInput.required = false;
+        amountInput.min = '0';
+        amountInput.dataset.required = 'false';
+      }
+    };
+    
+    // Update on page load
+    updateRequired();
+    
+    // Update when type changes
+    typeSelect.addEventListener('change', updateRequired);
+  });
+}
+
+// Add form submission validation
+function validateTaskForm(event) {
+  const form = event.target;
+  const typeSelect = form.querySelector('select[name="requirement_type"]');
+  const amountInput = form.querySelector('input[name="amount"]');
+  
+  if (!typeSelect || !amountInput) return true;
+  
+  const type = typeSelect.value;
+  const amount = amountInput.value;
+  
+  if ((type === 'fine' || type === 'payment') && (!amount || parseFloat(amount) <= 0)) {
+    event.preventDefault();
+    alert(`A valid amount (greater than 0) is required for ${type === 'payment' ? 'payments' : 'fines'}.`);
+    return false;
+  }
+  
+  return true;
+}
+
+// Run on page load
+document.addEventListener('DOMContentLoaded', function() {
+  updateAmountRequirement();
+  
+  // Add form submission validators
+  const forms = document.querySelectorAll('form[action="/executive/actions"]');
+  forms.forEach((form) => {
+    // Only add listener to add/update requirement forms
+    const actionInput = form.querySelector('input[name="action"]');
+    if (actionInput && (actionInput.value === 'add_requirement' || actionInput.value === 'update_requirement')) {
+      form.addEventListener('submit', validateTaskForm);
+    }
+  });
+});
+</script>
+
+<style>
+.modal {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+}
+
+.modal-content {
+  background-color: #1a1f2e;
+  padding: 2rem;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  max-width: 600px;
+  width: 90%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid #2a3142;
+  padding-bottom: 1rem;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  color: #fff;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 2rem;
+  cursor: pointer;
+  padding: 0;
+  width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s;
+}
+
+.modal-close:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.form-group label {
+  color: #fff;
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.form-group input,
+.form-group select,
+.form-group textarea {
+  background-color: #2a3142;
+  border: 1px solid #3a4152;
+  color: #fff;
+  padding: 0.75rem;
+  border-radius: 4px;
+  font-size: 1rem;
+  font-family: inherit;
+}
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+  outline: none;
+  border-color: #4a6fa5;
+  box-shadow: 0 0 0 2px rgba(74, 111, 165, 0.2);
+}
+
+.form-group textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+.checkbox-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.checkbox-row label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #fff;
+  cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  cursor: pointer;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: flex-end;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #2a3142;
+}
+
+.modal-actions button {
+  padding: 0.75rem 1.5rem;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background-color 0.2s;
+}
+
+.btn {
+  background-color: #4a6fa5;
+  color: #fff;
+}
+
+.btn:hover {
+  background-color: #5a7fb5;
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: #fff;
+  border: 1px solid #3a4152;
+}
+
+.btn-outline:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+@media (max-width: 768px) {
+  .modal-content {
+    width: 95%;
+    padding: 1.5rem;
+  }
+  
+  .modal-header h2 {
+    font-size: 1.25rem;
+  }
+}
+
+/* Executive Filter Toggles */
+.exec-filter-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1rem;
+  background-color: rgba(255, 255, 255, 0.02);
+  border-radius: 6px;
+}
+
+.exec-filter-toggles .filter-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.exec-filter-toggles .filter-label {
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  font-size: 0.95rem;
+}
+
+.exec-filter-toggles .toggle-buttons {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.exec-filter-toggles .toggle-btn {
+  padding: 0.5rem 1rem;
+  border: 1px solid #3a4152;
+  background-color: #2a3142;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.exec-filter-toggles .toggle-btn:hover {
+  background-color: #3a4152;
+  border-color: #4a5162;
+}
+
+.exec-filter-toggles .toggle-btn.active {
+  background-color: #4a6fa5;
+  color: white;
+  border-color: #4a6fa5;
+}
+
+.exec-filter-toggles .filter-select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #3a4152;
+  background-color: #2a3142;
+  color: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.exec-filter-toggles .filter-select:focus {
+  outline: none;
+  border-color: #4a6fa5;
+  box-shadow: 0 0 0 2px rgba(74, 111, 165, 0.2);
+}
+</style>
+
 <%- include('../partials/app-footer') %>

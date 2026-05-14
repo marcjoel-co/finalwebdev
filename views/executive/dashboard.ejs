@@ -6,6 +6,11 @@ const sectionProgress = (section) => {
   const total = Number(section.requirement_total || 0) + Number(section.money_total || 0);
   return total ? Math.round((closed / total) * 100) : 0;
 };
+// Calculate financial progress
+const totalFunds = Number(moneySummary.collected || 0) + Number(moneySummary.outstanding || 0);
+const financeProgress = totalFunds > 0 ? Math.round((Number(moneySummary.collected) / totalFunds) * 100) : 0;
+// Calculate sections progress
+const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.section_count / topSummary.section_count) * 100) : 0;
 %>
 <div class="page-top dashboard-hero">
   <div class="page-title">
@@ -20,11 +25,325 @@ const sectionProgress = (section) => {
 </div>
 
 <div class="metric-grid">
-  <div class="metric-card"><div class="metric-label">Collected Funds</div><div class="metric-value">PHP <%= Number(moneySummary.collected || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div></div>
-  <div class="metric-card"><div class="metric-label">Outstanding Balance</div><div class="metric-value">PHP <%= Number(moneySummary.outstanding || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div></div>
-  <div class="metric-card"><div class="metric-label">Pending Reviews</div><div class="metric-value"><%= topSummary.pending_reviews %></div></div>
-  <div class="metric-card"><div class="metric-label">Sections / Members</div><div class="metric-value"><%= topSummary.section_count %> / <%= topSummary.member_count %></div></div>
+  <div class="metric-card">
+    <div class="metric-label">Collected Funds</div>
+    <div class="metric-value">PHP <%= Number(moneySummary.collected || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div>
+    <div class="metric-progress">
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: <%= financeProgress %>%"></div>
+      </div>
+      <span class="progress-percent"><%= financeProgress %>%</span>
+    </div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Outstanding Balance</div>
+    <div class="metric-value">PHP <%= Number(moneySummary.outstanding || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></div>
+    <div class="metric-progress">
+      <div class="progress-bar">
+        <div class="progress-fill pending" style="width: <%= (100 - financeProgress) %>%"></div>
+      </div>
+      <span class="progress-percent"><%= (100 - financeProgress) %>%</span>
+    </div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Pending Reviews</div>
+    <div class="metric-value"><%= topSummary.pending_reviews %></div>
+    <div class="metric-progress">
+      <div class="progress-bar">
+        <div class="progress-fill warning" style="width: <%= topSummary.pending_reviews > 0 ? 100 : 0 %>%"></div>
+      </div>
+      <span class="progress-percent"><%= topSummary.pending_reviews > 0 ? 'Pending' : 'Clear' %></span>
+    </div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-label">Sections / Members</div>
+    <div class="metric-value"><%= topSummary.section_count %> / <%= topSummary.member_count %></div>
+    <div class="metric-progress">
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: <%= sectionsProgress %>%"></div>
+      </div>
+      <span class="progress-percent"><%= sectionsProgress %>%</span>
+    </div>
+  </div>
 </div>
+
+<div class="dashboard-overview-grid">
+  <div class="metric-card overview-chart">
+    <div class="metric-label">Financial Overview - Nested Analysis</div>
+    <div id="nestedDonutChart" style="width: 100%; height: 400px;"></div>
+  </div>
+</div>
+
+<style>
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  .metric-card {
+    background: linear-gradient(135deg, #1a1f2e 0%, #252d3d 100%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.5rem;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  }
+
+  .metric-label {
+    font-size: 0.85rem;
+    color: #8b92a1;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+  }
+
+  .metric-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: #fff;
+    margin-bottom: 1rem;
+  }
+
+  .metric-progress {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .progress-bar {
+    flex: 1;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #4a9d6f 0%, #3a8d5f 100%);
+    border-radius: 4px;
+    transition: width 0.3s ease;
+  }
+
+  .progress-fill.pending {
+    background: linear-gradient(90deg, #ff9800 0%, #e68900 100%);
+  }
+
+  .progress-fill.warning {
+    background: linear-gradient(90deg, #ff6b6b 0%, #ee5a5a 100%);
+  }
+
+  .progress-percent {
+    font-size: 0.85rem;
+    color: #8b92a1;
+    min-width: 50px;
+    text-align: right;
+  }
+
+  .dashboard-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  .overview-chart {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 350px;
+    padding: 1.5rem;
+  }
+
+  .overview-chart .metric-label {
+    margin-bottom: 1rem;
+  }
+
+  .overview-chart canvas {
+    flex: 1;
+  }
+
+  @media (max-width: 768px) {
+    .metric-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .dashboard-overview-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .metric-value {
+      font-size: 1.5rem;
+    }
+  }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const chartDOM = document.getElementById('nestedDonutChart');
+    if (!chartDOM) return;
+
+    const myChart = echarts.init(chartDOM, null, { renderer: 'canvas' });
+
+    // Prepare nested data structure
+    const collected = <%= Number(moneySummary.collected || 0) %>;
+    const outstanding = <%= Number(moneySummary.outstanding || 0) %>;
+    const total = collected + outstanding;
+
+    // Section-level breakdown
+    const sectionData = [
+      <% sections.forEach((section, index) => { %>
+        {
+          name: '<%= section.section_name %>',
+          value: <%= Number(section.money_collected || 0) %>,
+          collected: <%= Number(section.money_collected || 0) %>,
+          outstanding: <%= Number(section.money_outstanding || 0) %>
+        }<% if (index < sections.length - 1) { %>,<% } %>
+      <% }) %>
+    ];
+
+    const option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function(params) {
+          if (params.seriesType === 'pie') {
+            const isOuter = params.seriesIndex === 1;
+            if (isOuter && params.data.collected) {
+              return params.name + '<br/>Collected: PHP ' + Number(params.data.collected).toLocaleString() + '<br/>Outstanding: PHP ' + Number(params.data.outstanding).toLocaleString();
+            } else {
+              const percentage = total > 0 ? Math.round((params.value / total) * 100) : 0;
+              return params.name + '<br/>PHP ' + Number(params.value).toLocaleString() + '<br/>(' + percentage + '%)';
+            }
+          }
+          return params.name;
+        },
+        backgroundColor: 'rgba(0, 0, 0, 0.9)',
+        borderColor: 'rgba(255, 255, 255, 0.3)',
+        borderWidth: 1,
+        textStyle: {
+          color: '#fff',
+          fontSize: 12
+        }
+      },
+      legend: {
+        orient: 'vertical',
+        right: '5%',
+        top: 'center',
+        textStyle: {
+          color: '#fff',
+          fontSize: 12
+        },
+        itemGap: 12
+      },
+      series: [
+        {
+          name: 'Financial Status',
+          type: 'pie',
+          radius: ['50%', '70%'],
+          center: ['50%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: {
+            borderRadius: 4,
+            borderColor: '#1a1f2e',
+            borderWidth: 2
+          },
+          label: {
+            show: true,
+            position: 'inside',
+            formatter: '{d}%',
+            color: '#fff',
+            fontSize: 12,
+            fontWeight: '500'
+          },
+          emphasis: {
+            label: {
+              show: true,
+              fontSize: 14,
+              fontWeight: 'bold'
+            },
+            itemStyle: {
+              shadowBlur: 10,
+              shadowColor: 'rgba(0, 0, 0, 0.5)'
+            }
+          },
+          data: [
+            {
+              value: collected,
+              name: 'Collected Funds',
+              itemStyle: {
+                color: 'rgba(74, 157, 111, 0.9)'
+              }
+            },
+            {
+              value: outstanding,
+              name: 'Outstanding Balance',
+              itemStyle: {
+                color: 'rgba(255, 152, 0, 0.9)'
+              }
+            }
+          ]
+        },
+        {
+          name: 'Section Breakdown',
+          type: 'pie',
+          radius: ['72%', '90%'],
+          center: ['50%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: {
+            borderRadius: 3,
+            borderColor: '#1a1f2e',
+            borderWidth: 2
+          },
+          label: {
+            show: false,
+            position: 'outside'
+          },
+          emphasis: {
+            label: {
+              show: true,
+              fontSize: 12
+            },
+            itemStyle: {
+              shadowBlur: 10,
+              shadowColor: 'rgba(0, 0, 0, 0.5)'
+            }
+          },
+          data: sectionData.map((section, index) => ({
+            value: section.collected,
+            name: section.name,
+            collected: section.collected,
+            outstanding: section.outstanding,
+            itemStyle: {
+              color: [
+                'rgba(255, 107, 107, 0.85)',
+                'rgba(66, 133, 244, 0.85)',
+                'rgba(251, 188, 5, 0.85)',
+                'rgba(52, 211, 153, 0.85)',
+                'rgba(168, 85, 247, 0.85)',
+                'rgba(236, 72, 153, 0.85)',
+                'rgba(34, 197, 94, 0.85)',
+                'rgba(59, 130, 246, 0.85)',
+                'rgba(249, 115, 22, 0.85)',
+                'rgba(6, 182, 212, 0.85)'
+              ][index % 10]
+            }
+          }))
+        }
+      ]
+    };
+
+    myChart.setOption(option);
+
+    // Responsive resize
+    window.addEventListener('resize', () => {
+      myChart.resize();
+    });
+  });
+</script>
 
 <form class="panel pad dashboard-quick-add" action="/executive/actions" method="POST">
   <input type="hidden" name="action" value="add_requirement">

@@ -717,6 +717,7 @@ textarea {
 .badge.green,
 .badge.verified,
 .badge.paid,
+.badge.complied,
 .badge.cleared {
   background: #123a68;
   color: #d8e6ff;
@@ -1045,6 +1046,14 @@ textarea {
   color: #fff;
   font-weight: 800;
   font-size: 0.82rem;
+}
+
+.review-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
 }
 
 .rep-review-student strong,

@@ -28,7 +28,7 @@ export async function syncAllClearance(db) {
     `SELECT id
      FROM users
      WHERE section_id IS NOT NULL
-       AND role IN ('student', 'rep', 'representative', 'executive')`
+       AND role IN ('student', 'rep', 'representative')`
   );
 
   for (const user of users) {

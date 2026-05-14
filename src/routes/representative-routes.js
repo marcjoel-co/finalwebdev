@@ -24,7 +24,7 @@ async function sectionSummary(sectionId) {
      LEFT JOIN requirement_assignments ra ON ra.student_id = u.id
      LEFT JOIN requirements r ON r.id = ra.requirement_id
      WHERE u.section_id = ?
-       AND u.role IN ('student', 'rep', 'representative', 'executive')`,
+       AND u.role IN ('student', 'rep', 'representative')`,
     [sectionId]
   );
   return rows[0] || {};
@@ -59,7 +59,7 @@ router.get('/section-detail', async (req, res, next) => {
        JOIN sections s ON s.id = u.section_id
        LEFT JOIN requirement_assignments ra ON ra.student_id = u.id
        LEFT JOIN requirements r ON r.id = ra.requirement_id
-       WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative', 'executive')
+       WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative')
        GROUP BY u.id, u.student_id, u.full_name, u.email, u.role, u.clearance_status, s.section_name
        ORDER BY u.full_name`,
       [sectionId]
@@ -74,11 +74,12 @@ router.get('/tasks', async (req, res, next) => {
   try {
     const sectionId = sectionIdFor(req);
     const [section] = await query('SELECT section_name FROM sections WHERE id = ?', [sectionId]);
-    const type = ['requirement', 'payment', 'fine'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
+    const type = ['requirement', 'fine'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
     const status = String(req.query.status || '');
+    const studentId = Number.parseInt(req.query.student || '', 10) || '';
     const where = [
       'u.section_id = ?',
-      "u.role IN ('student', 'rep', 'representative', 'executive')"
+      "u.role IN ('student', 'rep', 'representative')"
     ];
     const params = [sectionId];
 
@@ -87,12 +88,14 @@ router.get('/tasks', async (req, res, next) => {
       params.push(type);
     }
 
-    if (status === 'submitted') where.push("ra.submission_status = 'submitted'");
-    if (status === 'pending') where.push("ra.submission_status = 'pending'");
-    if (status === 'verified') where.push("ra.submission_status = 'verified'");
-    if (status === 'rejected') where.push("ra.submission_status = 'rejected'");
-    if (status === 'paid') where.push("r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid'");
-    if (status === 'unpaid') where.push("r.requirement_type IN ('payment', 'fine') AND ra.status = 'unpaid'");
+    if (status === 'complied') where.push("(ra.submission_status IN ('submitted', 'verified') AND r.requirement_type = 'requirement') OR (r.requirement_type = 'fine' AND ra.status = 'paid')");
+    else if (status === 'pending') where.push("(ra.submission_status IN ('rejected', 'pending') AND r.requirement_type = 'requirement') OR (r.requirement_type = 'fine' AND ra.status = 'unpaid')");
+    // else: show all items (no additional WHERE clause)
+
+    if (studentId) {
+      where.push('u.id = ?');
+      params.push(studentId);
+    }
 
     const tasks = await query(
       `SELECT ra.id AS assignment_id, ra.status, ra.submission_status, ra.submission_path,
@@ -105,18 +108,29 @@ router.get('/tasks', async (req, res, next) => {
        WHERE ${where.join(' AND ')}
        ORDER BY FIELD(ra.submission_status, 'submitted', 'rejected', 'pending', 'verified'),
          FIELD(ra.status, 'unpaid', 'paid'),
-         FIELD(r.requirement_type, 'requirement', 'fine', 'payment'),
+         FIELD(r.requirement_type, 'requirement', 'fine'),
          COALESCE(r.due_date, '9999-12-31'),
          u.full_name`,
       params
     );
+
+    // Get list of students in this section for the filter dropdown
+    const students = await query(
+      `SELECT DISTINCT u.id, u.full_name, u.student_id
+       FROM users u
+       WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative')
+       ORDER BY u.full_name`,
+      [sectionId]
+    );
+
     res.render('representative/tasks', {
       title: 'Section Tasks',
       active: 'tasks',
       sectionId,
       sectionName: section?.section_name || 'Section',
       tasks,
-      filters: { type, status }
+      students,
+      filters: { type, status, student: studentId }
     });
   } catch (error) {
     next(error);
@@ -130,7 +144,7 @@ router.get('/requirements', (req, res) => {
 
 router.get('/payments', (req, res) => {
   const sectionId = sectionIdFor(req);
-  res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=payment` : '?type=payment'}`);
+  res.redirect(`/representative/tasks${sectionId ? `?id=${sectionId}&type=fine` : '?type=fine'}`);
 });
 
 export default router;
