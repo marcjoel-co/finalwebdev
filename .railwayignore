@@ -1,0 +1,51 @@
+# Git and version control
+.git
+.gitignore
+.gitattributes
+
+# Node.js
+node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Testing
+test/
+*.test.js
+.mocha.env
+
+# Development
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Environment
+.env.local
+.env.*.local
+
+# Database
+database/migrations/
+*.sql
+
+# Uploads (handled separately via volumes)
+uploads/
+
+# Documentation
+README.md
+DEPLOYMENT.md
+*.md
+notes-to-do.md
+REFACTORING_VERIFICATION.md
+
+# Rubric files
+rubric*.txt
+
+# Development config
+.wasmerignore
+app.yaml

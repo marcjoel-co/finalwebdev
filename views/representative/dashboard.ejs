@@ -8,4 +8,225 @@
   <div class="summary-card"><h4>Payment Collection</h4><strong><%= pct(summary.money_paid, summary.money_total) %>%</strong><div class="progress"><span style="width:<%= pct(summary.money_paid, summary.money_total) %>%"></span></div></div>
   <div class="summary-card"><h4>Outstanding Balance</h4><strong>PHP <%= Number(summary.unpaid_balance || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></strong><a class="btn-outline small" href="/representative/tasks?id=<%= sectionId %>&status=unpaid">Open</a></div>
 </div>
+
+<div class="dashboard-overview-grid">
+  <div class="metric-card overview-chart">
+    <div class="metric-label">Financial Overview - Nested Analysis</div>
+    <div id="nestedDonutChart" style="width: 100%; height: 400px;"></div>
+  </div>
+</div>
+
+<style>
+  .metric-card {
+    background: linear-gradient(135deg, #1a1f2e 0%, #252d3d 100%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.5rem;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  }
+
+  .metric-label {
+    font-size: 0.85rem;
+    color: #8b92a1;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+  }
+
+  .dashboard-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+  }
+
+  .overview-chart {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 350px;
+    padding: 1.5rem;
+  }
+
+  .overview-chart .metric-label {
+    margin-bottom: 1rem;
+  }
+
+  .overview-chart canvas {
+    flex: 1;
+  }
+
+  @media (max-width: 768px) {
+    .dashboard-overview-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const chartDOM = document.getElementById('nestedDonutChart');
+    if (!chartDOM) return;
+
+    const myChart = echarts.init(chartDOM, null, { renderer: 'canvas' });
+
+    // Prepare nested data structure
+    const collected = <%= Number(moneySummary.collected || 0) %>;
+    const outstanding = <%= Number(moneySummary.outstanding || 0) %>;
+    const total = collected + outstanding;
+
+    // Student-level breakdown
+    const studentData = [
+      <% students.forEach((student, index) => { %>
+        {
+          name: '<%= student.full_name %>',
+          value: <%= Number(student.money_collected || 0) %>,
+          collected: <%= Number(student.money_collected || 0) %>,
+          outstanding: <%= Number(student.money_outstanding || 0) %>
+        }<% if (index < students.length - 1) { %>,<% } %>
+      <% }) %>
+    ];
+
+    const option = {
+      tooltip: {
+        trigger: 'item',
+        formatter: function(params) {
+          if (params.seriesType === 'pie') {
+            const isOuter = params.seriesIndex === 1;
+            if (isOuter && params.data.collected !== undefined) {
+              return params.name + '<br/>Collected: PHP ' + Number(params.data.collected).toLocaleString() + '<br/>Outstanding: PHP ' + Number(params.data.outstanding).toLocaleString();
+            } else {
+              const percentage = total > 0 ? Math.round((params.value / total) * 100) : 0;
+              return params.name + '<br/>PHP ' + Number(params.value).toLocaleString() + '<br/>(' + percentage + '%)';
+            }
+          }
+          return params.name;
+        },
+        backgroundColor: 'rgba(0, 0, 0, 0.9)',
+        borderColor: 'rgba(255, 255, 255, 0.3)',
+        borderWidth: 1,
+        textStyle: {
+          color: '#fff',
+          fontSize: 12
+        }
+      },
+      legend: {
+        orient: 'vertical',
+        right: '5%',
+        top: 'center',
+        textStyle: {
+          color: '#fff',
+          fontSize: 12
+        },
+        itemGap: 12
+      },
+      series: [
+        {
+          name: 'Financial Status',
+          type: 'pie',
+          radius: ['50%', '70%'],
+          center: ['50%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: {
+            borderRadius: 4,
+            borderColor: '#1a1f2e',
+            borderWidth: 2
+          },
+          label: {
+            show: true,
+            position: 'inside',
+            formatter: '{d}%',
+            color: '#fff',
+            fontSize: 12,
+            fontWeight: '500'
+          },
+          emphasis: {
+            label: {
+              show: true,
+              fontSize: 14,
+              fontWeight: 'bold'
+            },
+            itemStyle: {
+              shadowBlur: 10,
+              shadowColor: 'rgba(0, 0, 0, 0.5)'
+            }
+          },
+          data: [
+            {
+              value: collected,
+              name: 'Collected Funds',
+              itemStyle: {
+                color: 'rgba(74, 157, 111, 0.9)'
+              }
+            },
+            {
+              value: outstanding,
+              name: 'Outstanding Balance',
+              itemStyle: {
+                color: 'rgba(255, 152, 0, 0.9)'
+              }
+            }
+          ]
+        },
+        {
+          name: 'Student Breakdown',
+          type: 'pie',
+          radius: ['72%', '90%'],
+          center: ['50%', '50%'],
+          avoidLabelOverlap: false,
+          itemStyle: {
+            borderRadius: 3,
+            borderColor: '#1a1f2e',
+            borderWidth: 2
+          },
+          label: {
+            show: false,
+            position: 'outside'
+          },
+          emphasis: {
+            label: {
+              show: true,
+              fontSize: 12
+            },
+            itemStyle: {
+              shadowBlur: 10,
+              shadowColor: 'rgba(0, 0, 0, 0.5)'
+            }
+          },
+          data: studentData.map((student, index) => ({
+            value: student.collected,
+            name: student.name,
+            collected: student.collected,
+            outstanding: student.outstanding,
+            itemStyle: {
+              color: [
+                'rgba(255, 107, 107, 0.85)',
+                'rgba(66, 133, 244, 0.85)',
+                'rgba(251, 188, 5, 0.85)',
+                'rgba(52, 211, 153, 0.85)',
+                'rgba(168, 85, 247, 0.85)',
+                'rgba(236, 72, 153, 0.85)',
+                'rgba(34, 197, 94, 0.85)',
+                'rgba(59, 130, 246, 0.85)',
+                'rgba(249, 115, 22, 0.85)',
+                'rgba(6, 182, 212, 0.85)'
+              ][index % 10]
+            }
+          }))
+        }
+      ]
+    };
+
+    myChart.setOption(option);
+
+    // Responsive resize
+    window.addEventListener('resize', () => {
+      myChart.resize();
+    });
+  });
+</script>
+
 <%- include('../partials/app-footer') %>

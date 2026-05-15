@@ -37,7 +37,57 @@ router.get('/dashboard', async (req, res, next) => {
     const sectionId = sectionIdFor(req);
     const [section] = await query('SELECT section_name FROM sections WHERE id = ?', [sectionId]);
     const summary = await sectionSummary(sectionId);
-    res.render('representative/dashboard', { title: 'Representative Dashboard', active: 'dashboard', sectionId, sectionName: section?.section_name || 'Your Section', summary });
+
+    // Fetch financial summary for the section
+    let moneySummary = { collected: 0, outstanding: 0 };
+    try {
+      const result = await query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN ra.status = 'paid' THEN r.amount ELSE 0 END), 0) AS collected,
+           COALESCE(SUM(CASE WHEN ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS outstanding
+         FROM requirement_assignments ra
+         JOIN requirements r ON r.id = ra.requirement_id
+         JOIN users u ON u.id = ra.student_id
+         WHERE r.requirement_type IN ('payment', 'fine') AND u.section_id = ?`,
+        [sectionId]
+      );
+      if (result && result[0]) {
+        moneySummary = result[0];
+      }
+    } catch (error) {
+      console.error('Error fetching money summary for section:', error);
+    }
+
+    // Fetch student-level breakdown for nested chart
+    let students = [];
+    try {
+      students = await query(
+        `SELECT u.id, u.full_name, u.student_id,
+           COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN r.amount ELSE 0 END), 0) AS money_collected,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS money_outstanding
+         FROM users u
+         LEFT JOIN requirement_assignments ra ON ra.student_id = u.id
+         LEFT JOIN requirements r ON r.id = ra.requirement_id
+         WHERE u.section_id = ? AND u.role IN ('student', 'rep', 'representative')
+         GROUP BY u.id, u.full_name, u.student_id
+         ORDER BY u.full_name`,
+        [sectionId]
+      );
+    } catch (error) {
+      console.error('Error fetching student breakdown:', error);
+      students = [];
+    }
+
+    res.render('representative/dashboard', { 
+      title: 'Representative Dashboard', 
+      active: 'dashboard', 
+      sectionId, 
+      sectionName: section?.section_name || 'Your Section', 
+      summary,
+      moneySummary,
+      students
+    });
   } catch (error) {
     next(error);
   }

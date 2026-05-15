@@ -9,13 +9,22 @@ const sectionProgress = (section) => {
 // Calculate financial progress
 const totalFunds = Number(moneySummary.collected || 0) + Number(moneySummary.outstanding || 0);
 const financeProgress = totalFunds > 0 ? Math.round((Number(moneySummary.collected) / totalFunds) * 100) : 0;
-// Calculate sections progress
-const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.section_count / topSummary.section_count) * 100) : 0;
+const analysisTotals = sections.reduce((summary, section) => {
+  summary.members += Number(section.member_count || 0);
+  summary.requirementTotal += Number(section.requirement_total || 0);
+  summary.requirementVerified += Number(section.requirement_verified || 0);
+  summary.moneyTotal += Number(section.money_total || 0);
+  summary.moneyPaid += Number(section.money_paid || 0);
+  summary.pendingReviews += Number(section.pending_reviews || 0);
+  summary.outstanding += Number(section.unpaid_balance || 0);
+  return summary;
+}, { members: 0, requirementTotal: 0, requirementVerified: 0, moneyTotal: 0, moneyPaid: 0, pendingReviews: 0, outstanding: 0 });
+const organizationProgress = pct(analysisTotals.requirementVerified + analysisTotals.moneyPaid, analysisTotals.requirementTotal + analysisTotals.moneyTotal);
 %>
 <div class="page-top dashboard-hero">
   <div class="page-title">
     <p class="eyebrow">Command center</p>
-    <h1>Executive Board</h1>
+    <h1>EXSOC Board</h1>
     <p>Live compliance, collection, and section review status</p>
   </div>
   <div class="dashboard-actions">
@@ -58,20 +67,28 @@ const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.s
   <div class="metric-card">
     <div class="metric-label">Sections / Members</div>
     <div class="metric-value"><%= topSummary.section_count %> / <%= topSummary.member_count %></div>
-    <div class="metric-progress">
-      <div class="progress-bar">
-        <div class="progress-fill" style="width: <%= sectionsProgress %>%"></div>
-      </div>
-      <span class="progress-percent"><%= sectionsProgress %>%</span>
-    </div>
   </div>
 </div>
 
 <div class="dashboard-overview-grid">
-  <div class="metric-card overview-chart">
-    <div class="metric-label">Financial Overview - Nested Analysis</div>
-    <div id="nestedDonutChart" style="width: 100%; height: 400px;"></div>
-  </div>
+  <section class="metric-card overview-chart">
+    <div class="chart-head">
+      <div>
+        <div class="metric-label">Executive Dashboard</div>
+        <h2>Nested Financial Analysis</h2>
+      </div>
+      <a class="btn-outline small" href="/executive/sections">Open Sections</a>
+    </div>
+    <div class="chart-shell">
+      <div id="executiveNestedPieChart" class="nested-pie-chart" aria-label="Executive nested financial analysis"></div>
+      <div class="chart-summary">
+        <div><span>Collected</span><strong>PHP <%= Number(moneySummary.collected || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></strong></div>
+        <div><span>Outstanding</span><strong>PHP <%= Number(moneySummary.outstanding || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></strong></div>
+        <div><span>Collection Rate</span><strong><%= financeProgress %>%</strong></div>
+        <div><span>Pending Reviews</span><strong><%= analysisTotals.pendingReviews %></strong></div>
+      </div>
+    </div>
+  </section>
 </div>
 
 <style>
@@ -144,26 +161,63 @@ const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.s
 
   .dashboard-overview-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-    gap: 1.5rem;
+    grid-template-columns: 1fr;
     margin-bottom: 2rem;
   }
 
   .overview-chart {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    min-height: 350px;
-    padding: 1.5rem;
+    min-height: 460px;
   }
 
-  .overview-chart .metric-label {
+  .chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
     margin-bottom: 1rem;
   }
 
-  .overview-chart canvas {
-    flex: 1;
+  .chart-head h2 {
+    margin: 0;
+  }
+
+  .chart-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 1.25rem;
+    align-items: stretch;
+  }
+
+  .nested-pie-chart {
+    min-height: 430px;
+    width: 100%;
+  }
+
+  .chart-summary {
+    display: grid;
+    align-content: center;
+    gap: 0.75rem;
+  }
+
+  .chart-summary div {
+    background: rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 0.95rem;
+  }
+
+  .chart-summary span {
+    color: #8b92a1;
+    display: block;
+    font-size: 0.82rem;
+    margin-bottom: 0.3rem;
+  }
+
+  .chart-summary strong {
+    color: #fff;
+    font-size: 1.05rem;
   }
 
   @media (max-width: 768px) {
@@ -178,48 +232,90 @@ const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.s
     .metric-value {
       font-size: 1.5rem;
     }
+
+    .chart-head {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .chart-shell {
+      grid-template-columns: 1fr;
+    }
+
+    .nested-pie-chart {
+      min-height: 360px;
+    }
   }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
 <script>
   document.addEventListener('DOMContentLoaded', function() {
-    const chartDOM = document.getElementById('nestedDonutChart');
-    if (!chartDOM) return;
+    const chartDOM = document.getElementById('executiveNestedPieChart');
+    if (!chartDOM || !window.echarts) return;
 
-    const myChart = echarts.init(chartDOM, null, { renderer: 'canvas' });
-
-    // Prepare nested data structure
+    const chart = echarts.init(chartDOM, null, { renderer: 'canvas' });
     const collected = <%= Number(moneySummary.collected || 0) %>;
     const outstanding = <%= Number(moneySummary.outstanding || 0) %>;
     const total = collected + outstanding;
+    const sectionData = <%- JSON.stringify((sections || []).map((section) => ({
+      name: section.section_name,
+      representative: section.representative,
+      collected: Number(section.money_collected || 0),
+      outstanding: Number(section.unpaid_balance || 0),
+      pending: Number(section.pending_reviews || 0),
+      members: Number(section.member_count || 0)
+    }))) %>;
 
-    // Section-level breakdown
-    const sectionData = [
-      <% sections.forEach((section, index) => { %>
-        {
-          name: '<%= section.section_name %>',
-          value: <%= Number(section.money_collected || 0) %>,
-          collected: <%= Number(section.money_collected || 0) %>,
-          outstanding: <%= Number(section.money_outstanding || 0) %>
-        }<% if (index < sections.length - 1) { %>,<% } %>
-      <% }) %>
+    const palette = [
+      ['rgba(74, 157, 111, 0.92)', 'rgba(255, 152, 0, 0.9)'],
+      ['rgba(66, 133, 244, 0.88)', 'rgba(255, 107, 107, 0.88)'],
+      ['rgba(52, 211, 153, 0.88)', 'rgba(249, 115, 22, 0.88)'],
+      ['rgba(168, 85, 247, 0.88)', 'rgba(251, 188, 5, 0.88)'],
+      ['rgba(6, 182, 212, 0.88)', 'rgba(236, 72, 153, 0.88)']
     ];
+
+    const outerData = sectionData.flatMap((section, index) => {
+      const colors = palette[index % palette.length];
+      return [
+        {
+          name: section.name + ' collected',
+          value: section.collected,
+          sectionName: section.name,
+          status: 'Collected',
+          representative: section.representative,
+          pending: section.pending,
+          members: section.members,
+          itemStyle: { color: colors[0] }
+        },
+        {
+          name: section.name + ' outstanding',
+          value: section.outstanding,
+          sectionName: section.name,
+          status: 'Outstanding',
+          representative: section.representative,
+          pending: section.pending,
+          members: section.members,
+          itemStyle: { color: colors[1] }
+        }
+      ];
+    }).filter((item) => Number(item.value) > 0);
 
     const option = {
       tooltip: {
         trigger: 'item',
         formatter: function(params) {
-          if (params.seriesType === 'pie') {
-            const isOuter = params.seriesIndex === 1;
-            if (isOuter && params.data.collected) {
-              return params.name + '<br/>Collected: PHP ' + Number(params.data.collected).toLocaleString() + '<br/>Outstanding: PHP ' + Number(params.data.outstanding).toLocaleString();
-            } else {
-              const percentage = total > 0 ? Math.round((params.value / total) * 100) : 0;
-              return params.name + '<br/>PHP ' + Number(params.value).toLocaleString() + '<br/>(' + percentage + '%)';
-            }
+          if (params.seriesIndex === 1) {
+            const data = params.data || {};
+            return data.sectionName + '<br/>' +
+              data.status + ': PHP ' + Number(params.value || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '<br/>' +
+              'Representative: ' + (data.representative || 'No representative') + '<br/>' +
+              'Members: ' + Number(data.members || 0).toLocaleString() + '<br/>' +
+              'Pending reviews: ' + Number(data.pending || 0).toLocaleString();
           }
-          return params.name;
+
+          const percent = total > 0 ? Math.round((Number(params.value || 0) / total) * 100) : 0;
+          return params.name + '<br/>PHP ' + Number(params.value || 0).toLocaleString(undefined, { minimumFractionDigits: 2 }) + '<br/>(' + percent + '%)';
         },
         backgroundColor: 'rgba(0, 0, 0, 0.9)',
         borderColor: 'rgba(255, 255, 255, 0.3)',
@@ -231,133 +327,71 @@ const sectionsProgress = topSummary.section_count > 0 ? Math.round((topSummary.s
       },
       legend: {
         orient: 'vertical',
-        right: '5%',
-        top: 'center',
+        right: '2%',
+        top: 'middle',
+        type: 'scroll',
         textStyle: {
           color: '#fff',
-          fontSize: 12
-        },
-        itemGap: 12
+          fontSize: 11
+        }
       },
       series: [
         {
-          name: 'Financial Status',
+          name: 'Organization Financial Status',
           type: 'pie',
-          radius: ['50%', '70%'],
-          center: ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 4,
-            borderColor: '#1a1f2e',
-            borderWidth: 2
-          },
+          radius: ['34%', '54%'],
+          center: ['42%', '52%'],
+          avoidLabelOverlap: true,
           label: {
             show: true,
             position: 'inside',
             formatter: '{d}%',
             color: '#fff',
-            fontSize: 12,
-            fontWeight: '500'
+            fontWeight: 600
           },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold'
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
+          itemStyle: {
+            borderColor: '#1a1f2e',
+            borderWidth: 2,
+            borderRadius: 4
           },
           data: [
-            {
-              value: collected,
-              name: 'Collected Funds',
-              itemStyle: {
-                color: 'rgba(74, 157, 111, 0.9)'
-              }
-            },
-            {
-              value: outstanding,
-              name: 'Outstanding Balance',
-              itemStyle: {
-                color: 'rgba(255, 152, 0, 0.9)'
-              }
-            }
+            { name: 'Collected Funds', value: collected, itemStyle: { color: 'rgba(74, 157, 111, 0.95)' } },
+            { name: 'Outstanding Balance', value: outstanding, itemStyle: { color: 'rgba(255, 152, 0, 0.95)' } }
           ]
         },
         {
           name: 'Section Breakdown',
           type: 'pie',
-          radius: ['72%', '90%'],
-          center: ['50%', '50%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 3,
-            borderColor: '#1a1f2e',
-            borderWidth: 2
-          },
+          radius: ['58%', '84%'],
+          center: ['42%', '52%'],
+          avoidLabelOverlap: true,
           label: {
-            show: false,
-            position: 'outside'
+            show: false
           },
           emphasis: {
             label: {
               show: true,
-              fontSize: 12
-            },
-            itemStyle: {
-              shadowBlur: 10,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
+              color: '#fff',
+              fontSize: 12,
+              formatter: function(params) {
+                return params.data.sectionName;
+              }
             }
           },
-          data: sectionData.map((section, index) => ({
-            value: section.collected,
-            name: section.name,
-            collected: section.collected,
-            outstanding: section.outstanding,
-            itemStyle: {
-              color: [
-                'rgba(255, 107, 107, 0.85)',
-                'rgba(66, 133, 244, 0.85)',
-                'rgba(251, 188, 5, 0.85)',
-                'rgba(52, 211, 153, 0.85)',
-                'rgba(168, 85, 247, 0.85)',
-                'rgba(236, 72, 153, 0.85)',
-                'rgba(34, 197, 94, 0.85)',
-                'rgba(59, 130, 246, 0.85)',
-                'rgba(249, 115, 22, 0.85)',
-                'rgba(6, 182, 212, 0.85)'
-              ][index % 10]
-            }
-          }))
+          itemStyle: {
+            borderColor: '#1a1f2e',
+            borderWidth: 2,
+            borderRadius: 3
+          },
+          data: outerData.length ? outerData : [{ name: 'No section funds yet', value: 1, itemStyle: { color: 'rgba(139, 146, 161, 0.45)' } }]
         }
       ]
     };
 
-    myChart.setOption(option);
-
-    // Responsive resize
-    window.addEventListener('resize', () => {
-      myChart.resize();
-    });
+    chart.setOption(option);
+    window.addEventListener('resize', () => chart.resize());
   });
 </script>
-
-<form class="panel pad dashboard-quick-add" action="/executive/actions" method="POST">
-  <input type="hidden" name="action" value="add_requirement">
-  <input type="hidden" name="requirement_type" value="requirement">
-  <input type="hidden" name="return_to" value="dashboard">
-  <input type="hidden" name="amount" value="0">
-  <div class="quick-add-copy">
-    <span>Quick Deploy</span>
-    <strong>Send a requirement to all active sections.</strong>
-  </div>
-  <div><label>Requirement</label><input type="text" name="requirement_name" placeholder="Student profile update" required></div>
-  <div><label>Due Date</label><input type="date" name="due_date"></div>
-  <button class="btn" type="submit">Deploy</button>
-</form>
 
 <form class="highlights-section" id="highlightsForm" action="/executive/dashboard-highlights" method="POST" enctype="multipart/form-data">
   <div class="highlights-head">

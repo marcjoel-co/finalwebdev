@@ -50,3 +50,30 @@ export async function assignExistingTasksToUser(db, userId, sectionId) {
     [userId, sectionId]
   );
 }
+
+export async function carryExistingTasksToSection(db, sectionId) {
+  await db.execute(
+    `INSERT IGNORE INTO requirement_section_scopes (requirement_id, section_id)
+     SELECT DISTINCT r.id, ?
+     FROM requirements r
+     JOIN requirement_section_scopes existing_scope ON existing_scope.requirement_id = r.id`,
+    [sectionId]
+  );
+
+  await db.execute(
+    `INSERT IGNORE INTO requirement_assignments (requirement_id, student_id)
+     SELECT r.id, u.id
+     FROM requirements r
+     JOIN users u ON u.section_id = ?
+      AND u.role IN ('student', 'rep', 'representative')
+     LEFT JOIN requirement_section_scopes rss ON rss.requirement_id = r.id
+     WHERE rss.id IS NULL
+        OR EXISTS (
+          SELECT 1
+          FROM requirement_section_scopes scoped
+          WHERE scoped.requirement_id = r.id
+            AND scoped.section_id = ?
+        )`,
+    [sectionId, sectionId]
+  );
+}

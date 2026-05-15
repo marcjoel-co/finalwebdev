@@ -1,6 +1,6 @@
 <%- include('../partials/executive-header', { title, active }) %>
 <%
-const typeLabel = (type) => type === 'fine' ? 'Fine' : 'Requirement';
+const typeLabel = (type) => type === 'payment' ? 'Payment' : 'Requirement';
 const statusText = (task) => {
   if (task.requirement_type === 'requirement') {
     if (Number(task.assigned_count) > 0 && Number(task.verified_count) === Number(task.assigned_count)) return 'Complete';
@@ -39,15 +39,14 @@ const dateValue = (value) => {
     </div>
     <div>
       <label>Requirement Type</label>
-      <select name="requirement_type" required>
+      <select name="requirement_type" id="createTaskType" required>
         <option value="requirement">Requirement</option>
         <option value="payment">Payment</option>
-        <option value="fine">Fine</option>
       </select>
     </div>
-    <div>
+    <div id="createAmountField">
       <label>Amount (Optional)</label>
-      <input type="number" name="amount" min="0" step="0.01" placeholder="Required for fines and payments">
+      <input type="number" name="amount" id="createTaskAmount" min="0" step="0.01" placeholder="Required for payments">
     </div>
     <div>
       <label>Due Date</label>
@@ -99,16 +98,13 @@ const dateValue = (value) => {
         <% }) %>
       </select>
       
-      <!-- Due Date Toggle -->
-      <div class="filter-group">
-        <span class="filter-label">Due:</span>
-        <div class="toggle-buttons">
-          <button type="submit" name="due" value="" class="toggle-btn <%= !filters.due ? 'active' : '' %>">Any</button>
-          <button type="submit" name="due" value="overdue" class="toggle-btn <%= filters.due === 'overdue' ? 'active' : '' %>">Overdue</button>
-          <button type="submit" name="due" value="upcoming" class="toggle-btn <%= filters.due === 'upcoming' ? 'active' : '' %>">Upcoming</button>
-          <button type="submit" name="due" value="none" class="toggle-btn <%= filters.due === 'none' ? 'active' : '' %>">No date</button>
-        </div>
-      </div>
+      <!-- Requirement Filter Dropdown -->
+      <select name="requirement_name" class="filter-select">
+        <option value="">All requirements</option>
+        <% requirements.forEach((req) => { %>
+          <option value="<%= req.requirement_name %>" <%= filters.requirementName === req.requirement_name ? 'selected' : '' %>><%= req.requirement_name %></option>
+        <% }) %>
+      </select>
       
       <!-- Reset Button -->
       <a class="btn-outline small" href="/executive/tasks">Reset</a>
@@ -176,16 +172,15 @@ const dateValue = (value) => {
         <select name="requirement_type" id="modalTaskType" required>
           <option value="requirement">Requirement</option>
           <option value="payment">Payment</option>
-          <option value="fine">Fine</option>
         </select>
       </div>
       
       <div class="form-group">
         <label>Amount (Optional)</label>
-        <input type="number" name="amount" id="modalTaskAmount" min="0" step="0.01" placeholder="Required for fines and payments">
+        <input type="number" name="amount" id="modalTaskAmount" min="0" step="0.01" placeholder="Required for payments">
       </div>
       
-      <div class="form-group">
+      <div class="form-group" id="modalAmountField">
         <label>Due Date</label>
         <input type="date" name="due_date" id="modalTaskDueDate">
       </div>
@@ -249,6 +244,24 @@ function openTaskModal(taskId) {
   
   // Show modal
   document.getElementById('taskModal').style.display = 'flex';
+  
+  // Update amount requirement for this specific form
+  const modalForm = document.getElementById('taskEditForm');
+  const typeSelect = modalForm.querySelector('select[name="requirement_type"]');
+  const amountInput = modalForm.querySelector('input[name="amount"]');
+  if (typeSelect && amountInput) {
+    const type = typeSelect.value;
+    const amountField = document.getElementById('modalAmountField');
+    if (type === 'requirement') {
+      amountField.style.display = 'none';
+      amountInput.required = false;
+      amountInput.value = '';
+    } else {
+      amountField.style.display = 'block';
+      amountInput.required = true;
+      amountInput.min = '0.01';
+    }
+  }
 }
 
 function closeTaskModal() {
@@ -265,33 +278,55 @@ window.onclick = function(event) {
 
 // Handle amount field requirement based on requirement type
 function updateAmountRequirement() {
-  const forms = document.querySelectorAll('form[action="/executive/actions"]');
-  forms.forEach((form) => {
-    const typeSelect = form.querySelector('select[name="requirement_type"]');
-    const amountInput = form.querySelector('input[name="amount"]');
-    
-    if (!typeSelect || !amountInput) return;
-    
-    const updateRequired = () => {
-      const type = typeSelect.value;
-      if (type === 'fine' || type === 'payment') {
-        amountInput.required = true;
-        amountInput.min = '0.01'; // Ensure amount > 0
-        // Set data attribute for form validation
-        amountInput.dataset.required = 'true';
+  // Handle create form
+  const createTypeSelect = document.getElementById('createTaskType');
+  const createAmountField = document.getElementById('createAmountField');
+  const createTaskAmount = document.getElementById('createTaskAmount');
+  
+  if (createTypeSelect && createAmountField && createTaskAmount) {
+    const updateCreateForm = () => {
+      const type = createTypeSelect.value;
+      if (type === 'requirement') {
+        // Hide amount field for requirements
+        createAmountField.style.display = 'none';
+        createTaskAmount.required = false;
+        createTaskAmount.value = '';
       } else {
-        amountInput.required = false;
-        amountInput.min = '0';
-        amountInput.dataset.required = 'false';
+        // Show and require amount for payment/fine
+        createAmountField.style.display = 'block';
+        createTaskAmount.required = true;
+        createTaskAmount.min = '0.01';
       }
     };
     
-    // Update on page load
-    updateRequired();
+    updateCreateForm();
+    createTypeSelect.addEventListener('change', updateCreateForm);
+  }
+  
+  // Handle modal form
+  const modalTypeSelect = document.getElementById('modalTaskType');
+  const modalAmountField = document.getElementById('modalAmountField');
+  const modalTaskAmount = document.getElementById('modalTaskAmount');
+  
+  if (modalTypeSelect && modalAmountField && modalTaskAmount) {
+    const updateModalForm = () => {
+      const type = modalTypeSelect.value;
+      if (type === 'requirement') {
+        // Hide amount field for requirements
+        modalAmountField.style.display = 'none';
+        modalTaskAmount.required = false;
+        modalTaskAmount.value = '';
+      } else {
+        // Show and require amount for payment/fine
+        modalAmountField.style.display = 'block';
+        modalTaskAmount.required = true;
+        modalTaskAmount.min = '0.01';
+      }
+    };
     
-    // Update when type changes
-    typeSelect.addEventListener('change', updateRequired);
-  });
+    updateModalForm();
+    modalTypeSelect.addEventListener('change', updateModalForm);
+  }
 }
 
 // Add form submission validation
@@ -305,9 +340,9 @@ function validateTaskForm(event) {
   const type = typeSelect.value;
   const amount = amountInput.value;
   
-  if ((type === 'fine' || type === 'payment') && (!amount || parseFloat(amount) <= 0)) {
+  if (type === 'payment' && (!amount || parseFloat(amount) <= 0)) {
     event.preventDefault();
-    alert(`A valid amount (greater than 0) is required for ${type === 'payment' ? 'payments' : 'fines'}.`);
+    alert('A valid amount (greater than 0) is required for payments.');
     return false;
   }
   

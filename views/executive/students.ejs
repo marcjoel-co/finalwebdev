@@ -1,4 +1,5 @@
 <%- include('../partials/executive-header', { title, active }) %>
+<% const roleLabel = (role) => String(role || '').toLowerCase() === 'executive' ? 'EXSOC' : role; %>
 <div class="page-top"><div class="page-title"><h1>Students</h1><p>Add students and review requirement and payment completion.</p></div></div>
 
 <section class="panel pad">
@@ -28,7 +29,7 @@
     <select name="role">
       <option value="">All roles</option>
       <% ['student', 'representative', 'rep', 'executive'].forEach((role) => { %>
-        <option value="<%= role %>" <%= filters.role === role ? 'selected' : '' %>><%= role %></option>
+        <option value="<%= role %>" <%= filters.role === role ? 'selected' : '' %>><%= roleLabel(role) %></option>
       <% }) %>
     </select>
     <select name="requirement_status">
@@ -53,7 +54,7 @@
         <tr>
           <td><strong><%= student.full_name %></strong><br><span class="muted"><%= student.student_id || '' %></span></td>
           <td><%= student.section_name %></td>
-          <td><span class="badge yellow"><%= student.role %></span></td>
+          <td><span class="badge yellow"><%= roleLabel(student.role) %></span></td>
           <td><%= student.requirement_verified %> / <%= student.requirement_total %></td>
           <td><%= student.money_paid %> / <%= student.money_total %></td>
           <td>PHP <%= Number(student.unpaid_balance || 0).toLocaleString(undefined, {minimumFractionDigits: 2}) %></td>
@@ -64,7 +65,7 @@
               <div class="modal-head">
                 <div>
                   <h2><%= student.full_name %></h2>
-                  <p class="muted"><%= student.student_id || 'No student ID' %> &middot; <%= student.section_name %> &middot; <%= student.role %></p>
+                  <p class="muted"><%= student.student_id || 'No student ID' %> &middot; <%= student.section_name %> &middot; <%= roleLabel(student.role) %></p>
                 </div>
                 <span class="badge <%= totalLacking > 0 ? 'red' : 'green' %>"><%= totalLacking > 0 ? totalLacking + ' lacking' : 'complete' %></span>
               </div>

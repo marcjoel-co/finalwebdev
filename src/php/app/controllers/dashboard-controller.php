@@ -39,7 +39,7 @@ final class DashboardController {
         $summary = Queries\getLandingSummary(App\db());
         $sections = Queries\getLandingSections(App\db());
         App\render('dashboard-executive', [
-            'title' => 'Executive Dashboard',
+            'title' => 'EXSOC Dashboard',
             'summary' => $summary,
             'sections' => $sections
         ]);
@@ -67,4 +67,3 @@ final class DashboardController {
         ]);
     }
 }
-

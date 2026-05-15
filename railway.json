@@ -1,0 +1,32 @@
+{
+  "$schema": "https://railway.app/schema.json",
+  "build": {
+    "builder": "NIXPACKS",
+    "buildCommand": "npm ci",
+    "watchPaths": ["src/**/*.js", "views/**/*.ejs", "package.json"],
+    "nixpacks": {
+      "providers": ["nodejs-npm"]
+    }
+  },
+  "deploy": {
+    "startCommand": "npm start",
+    "numReplicas": 1,
+    "restartPolicyMaxRetries": 5,
+    "healthchecks": {
+      "liveness": {
+        "initialDelaySeconds": 30,
+        "periodSeconds": 10,
+        "timeoutSeconds": 5,
+        "failureThreshold": 3
+      }
+    }
+  },
+  "environments": {
+    "production": {
+      "variables": {
+        "NODE_ENV": "production",
+        "TRUST_PROXY": "1"
+      }
+    }
+  }
+}

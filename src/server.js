@@ -12,6 +12,7 @@ import representativeRoutes from './routes/representative-routes.js';
 import studentRoutes from './routes/student-routes.js';
 import accountRoutes from './routes/account-routes.js';
 import apiRoutes from './routes/api-routes.js';
+import { uploadRoot } from './config/paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +41,16 @@ initializePhpBase();
 
 const app = express();
 const PORT = Number.parseInt(process.env.PORT || '', 10) || 3001;
+const isProduction = process.env.NODE_ENV === 'production';
+const sessionSecret = process.env.SESSION_SECRET || process.env.JWT_SECRET;
+
+if (isProduction && !sessionSecret) {
+  throw new Error('SESSION_SECRET is required when NODE_ENV=production.');
+}
+
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', Number.parseInt(process.env.TRUST_PROXY, 10) || 1);
+}
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
@@ -49,10 +60,14 @@ app.use(express.json());
 app.use(methodOverride('_method'));
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || process.env.JWT_SECRET || 'syncclear-dev-secret',
+    secret: sessionSecret || 'syncclear-dev-secret',
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, sameSite: 'lax' }
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProduction
+    }
   })
 );
 app.use((req, res, next) => {
@@ -74,8 +89,12 @@ app.use(attachViewData);
 
 app.use('/css', express.static(path.join(__dirname, '..', 'css')));
 app.use('/js', express.static(path.join(__dirname, '..', 'js')));
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+app.use('/uploads', express.static(uploadRoot));
 app.use('/public', express.static(path.join(__dirname, '..', 'public')));
+
+app.get('/healthz', (req, res) => {
+  res.json({ ok: true });
+});
 
 app.use('/', authRoutes);
 app.use('/executive', executiveRoutes);

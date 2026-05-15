@@ -1,0 +1,9 @@
+.env
+node_modules
+*.log
+*.err.log
+*.out.log
+backup-*.zip
+uploads
+*.pdf
+rubric_*.txt

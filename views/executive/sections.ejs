@@ -58,7 +58,15 @@ const overallProgress = totals.tasks ? Math.round((totals.done / totals.tasks) *
 
       <div class="section-rep">
         <span>Representative</span>
-        <strong><%= section.representative %></strong>
+        <% if (section.representative_user_id) { %>
+          <button class="rep-box" type="button" onclick="openRepModal(<%= section.id %>, '<%= section.representative.replace(/'/g, "\\'") %>', <%= section.representative_user_id %>)">
+            <strong><%= section.representative %></strong>
+          </button>
+        <% } else { %>
+          <button class="rep-box rep-empty" type="button" onclick="openRepModal(<%= section.id %>, '', null)">
+            <strong>+ Add Representative</strong>
+          </button>
+        <% } %>
       </div>
 
       <div class="section-progress-row">
@@ -96,4 +104,221 @@ const overallProgress = totals.tasks ? Math.round((totals.done / totals.tasks) *
     </article>
   <% }) %>
 </section>
+
+<!-- Representative Management Modal -->
+<dialog id="repModal" class="state-modal">
+  <form method="dialog" class="modal-close-form"><button class="btn-outline small" type="submit">Close</button></form>
+  <div class="modal-head">
+    <h2>Choose Representative</h2>
+    <p class="muted" id="repModalSectionName"></p>
+    <p class="muted" style="font-size: 0.85rem; margin-top: 0.5rem;">Select from existing representatives or promote a student from this section</p>
+  </div>
+  
+  <form id="repForm" action="/executive/actions" method="POST">
+    <input type="hidden" name="action" id="repModalAction" value="assign_representative">
+    <input type="hidden" name="section_id" id="repModalSectionId">
+    
+    <div class="modal-content">
+      <div class="form-group">
+        <label>Select or Promote</label>
+        <select name="user_id" id="repModalSelect" required>
+          <option value="">Choose a representative...</option>
+        </select>
+      </div>
+    </div>
+    
+    <div class="modal-actions">
+      <button class="btn" type="submit">Assign</button>
+      <button class="btn-danger" type="button" id="removeRepBtn" style="display: none;">Remove Representative</button>
+      <button class="btn-outline" type="button" onclick="document.getElementById('repModal').close()">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  .section-rep {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  
+  .rep-box {
+    background: none;
+    border: 2px dashed rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    padding: 0.75rem;
+    color: #fff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    text-align: left;
+    font-weight: 500;
+  }
+  
+  .rep-box:hover {
+    border-color: rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.05);
+  }
+  
+  .rep-box.rep-empty {
+    color: #8b92a1;
+    opacity: 0.8;
+  }
+  
+  .rep-box.rep-empty:hover {
+    opacity: 1;
+    color: #fff;
+  }
+  
+  .state-modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #1a1f2e;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 2rem;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+    max-width: 500px;
+    width: 90%;
+    z-index: 1000;
+  }
+  
+  .state-modal::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+  }
+  
+  .modal-close-form {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 1rem;
+  }
+  
+  .modal-head {
+    margin-bottom: 1.5rem;
+  }
+  
+  .modal-head h2 {
+    margin: 0 0 0.5rem 0;
+  }
+  
+  .modal-content {
+    margin-bottom: 1.5rem;
+  }
+  
+  .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  
+  .form-group label {
+    font-weight: 600;
+    color: #8b92a1;
+    font-size: 0.9rem;
+  }
+  
+  .form-group select {
+    background: #252d3d;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #fff;
+    padding: 0.75rem;
+    border-radius: 6px;
+    font-size: 1rem;
+  }
+  
+  .form-group select:focus {
+    outline: none;
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
+  }
+  
+  .modal-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  
+  .modal-actions button {
+    flex: 1;
+    min-width: 120px;
+  }
+</style>
+
+<script>
+  const availableReps = <%- JSON.stringify(availableReps || []) %>;
+  const studentsBySectionId = <%- JSON.stringify(studentsBySectionId || {}) %>;
+  
+  function openRepModal(sectionId, currentRep, currentRepId) {
+    document.getElementById('repModalAction').value = 'assign_representative';
+    document.getElementById('repModalSectionId').value = sectionId;
+    document.getElementById('repModalSectionName').textContent = `Section ID: ${sectionId}`;
+    
+    // Get the select element
+    const selectElement = document.getElementById('repModalSelect');
+    selectElement.required = true;
+    selectElement.innerHTML = '<option value="">Choose a representative...</option>';
+    
+    // Add existing representatives (from other sections or unassigned)
+    const sectionReps = availableReps.filter(rep => rep.section_id === null || rep.section_id === sectionId || rep.id === currentRepId);
+    sectionReps.forEach(rep => {
+      const option = document.createElement('option');
+      option.value = rep.id;
+      option.textContent = `${rep.full_name} (Representative)`;
+      if (rep.id === currentRepId) {
+        option.selected = true;
+      }
+      selectElement.appendChild(option);
+    });
+    
+    // Add option group for students in this section
+    const students = studentsBySectionId[sectionId] || [];
+    if (students.length > 0) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = '--- Promote a Student ---';
+      
+      students.forEach(student => {
+        const option = document.createElement('option');
+        option.value = student.id;
+        option.textContent = `${student.full_name} (Student)`;
+        optgroup.appendChild(option);
+      });
+      
+      selectElement.appendChild(optgroup);
+    }
+    
+    // Show/hide remove button based on whether there's a current rep
+    const removeBtn = document.getElementById('removeRepBtn');
+    if (currentRepId) {
+      removeBtn.style.display = 'block';
+    } else {
+      removeBtn.style.display = 'none';
+    }
+    
+    document.getElementById('repModal').showModal();
+  }
+  
+  document.getElementById('repForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const selectedOption = document.getElementById('repModalSelect');
+    const selectedText = selectedOption.options[selectedOption.selectedIndex].text;
+    if (selectedText.includes('(Student)')) {
+      if (confirm(`Promote "${selectedText.replace(' (Student)', '')}" to representative?`)) {
+        this.submit();
+      }
+    } else if (confirm('Assign this representative?')) {
+      this.submit();
+    }
+  });
+  
+  document.getElementById('removeRepBtn').addEventListener('click', function() {
+    if (confirm('Remove this representative from the section?')) {
+      const form = document.getElementById('repForm');
+      document.getElementById('repModalAction').value = 'remove_representative';
+      document.getElementById('repModalSelect').required = false;
+      form.submit();
+    }
+  });
+</script>
+
 <%- include('../partials/app-footer') %>

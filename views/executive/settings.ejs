@@ -1,5 +1,5 @@
 <%- include('../partials/executive-header', { title, active }) %>
-<div class="page-top"><div class="page-title"><h1>Settings</h1><p>Create representatives and executives.</p></div></div>
+<div class="page-top"><div class="page-title"><h1>Settings</h1><p>Create representatives and EXSOC accounts.</p></div></div>
 <section class="panel pad">
   <form class="form-grid" action="/executive/actions" method="POST">
     <input type="hidden" name="action" value="add_user">
@@ -8,7 +8,7 @@
     <div><label>Student ID</label><input type="text" name="student_id"></div>
     <div><label>Email</label><input type="email" name="email" required></div>
     <div><label>Password</label><input type="password" name="password" required></div>
-    <div><label>Role</label><select name="role"><option value="representative">Representative</option><option value="executive">Executive</option><option value="student">Student</option></select></div>
+    <div><label>Role</label><select name="role"><option value="representative">Representative</option><option value="executive">EXSOC</option><option value="student">Student</option></select></div>
     <div><label>Section</label><select name="section_id" required><% sections.forEach((s) => { %><option value="<%= s.id %>"><%= s.section_name %></option><% }) %></select></div>
     <button class="btn" type="submit">Create Account</button>
   </form>
@@ -25,7 +25,7 @@
         <label>Role</label>
         <select id="accountsFilterRole">
           <option value="">All roles</option>
-          <option value="executive">Executive</option>
+          <option value="executive">EXSOC</option>
           <option value="representative">Representative</option>
           <option value="student">Student</option>
         </select>
@@ -56,7 +56,7 @@
         >
           <td><%= account.full_name %><br><span class="muted"><%= account.student_id || '' %></span></td>
           <td><%= account.email %></td>
-          <td><span class="badge yellow"><%= account.role %></span></td>
+          <td><span class="badge yellow"><%= String(account.role || '').toLowerCase() === 'executive' ? 'EXSOC' : account.role %></span></td>
           <td><%= account.section_name %></td>
           <td>
             <form class="inline-row-form" action="/executive/actions" method="POST">
@@ -67,7 +67,7 @@
                   <option value="" selected disabled>Select role</option>
                 <% } %>
                 <option value="representative" <%= String(account.role || '').toLowerCase() === 'representative' ? 'selected' : '' %>>Representative</option>
-                <option value="executive" <%= String(account.role || '').toLowerCase() === 'executive' ? 'selected' : '' %>>Executive</option>
+                <option value="executive" <%= String(account.role || '').toLowerCase() === 'executive' ? 'selected' : '' %>>EXSOC</option>
               </select>
               <select name="section_id" required>
                 <% sections.forEach((section) => { %>

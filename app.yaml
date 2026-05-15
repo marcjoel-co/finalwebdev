@@ -1,0 +1,8 @@
+name: syncclear
+owner: jooeeldeus-oss
+package: .
+env:
+  NODE_ENV: development
+  TRUST_PROXY: '1'
+  UPLOAD_ROOT: /data/uploads
+kind: wasmer.io/App.v0

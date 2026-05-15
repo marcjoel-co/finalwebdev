@@ -61,7 +61,7 @@ function loadEnvironment() {
  * Validate database configuration
  */
 function validateDatabaseConfig() {
-    $required = ['DB_HOST', 'DB_USER', 'DB_NAME'];
+    $required = ['DB_HOST', 'DB_NAME'];
     // DB_PASSWORD can be empty for local development
     
     foreach ($required as $var) {
@@ -69,6 +69,11 @@ function validateDatabaseConfig() {
             echo "[ERROR] Missing required database variable: $var\n";
             return false;
         }
+    }
+
+    if (!getenv('DB_USER') && !getenv('DB_USERNAME')) {
+        echo "[ERROR] Missing required database variable: DB_USER or DB_USERNAME\n";
+        return false;
     }
     
     return true;

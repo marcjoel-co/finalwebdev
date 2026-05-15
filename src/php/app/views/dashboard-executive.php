@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start gap-2">
   <div>
-    <p class="text-warning small text-uppercase mb-1">Executive</p>
+    <p class="text-warning small text-uppercase mb-1">EXSOC</p>
     <h1 class="h3 mb-0">Dashboard</h1>
     <p class="text-secondary mb-0">High-level view of sections and progress.</p>
   </div>
@@ -68,4 +68,3 @@ declare(strict_types=1);
     </table>
   </div>
 </section>
-

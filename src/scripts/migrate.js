@@ -10,7 +10,8 @@ const migrationsDir = path.join(__dirname, '..', '..', 'database', 'migrations')
 
 const connection = await mysql.createConnection({
   host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER || 'root',
+  port: Number.parseInt(process.env.DB_PORT || '', 10) || 3306,
+  user: process.env.DB_USER || process.env.DB_USERNAME || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'school_project',
   multipleStatements: true

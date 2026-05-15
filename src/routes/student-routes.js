@@ -2,14 +2,12 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { pool, query } from '../config/db.js';
+import { publicUploadPathToFile, uploadPath } from '../config/paths.js';
 import { requireRole, studentRoles } from '../middleware/auth.js';
 import { syncUserClearance } from '../services/clearance-service.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const uploadDir = path.join(__dirname, '..', '..', 'uploads', 'requirements');
+const uploadDir = uploadPath('requirements');
 fs.mkdirSync(uploadDir, { recursive: true });
 
 const upload = multer({
@@ -103,7 +101,7 @@ router.post('/requirements/upload', upload.single('submission'), async (req, res
     );
 
     if (assignment.submission_path) {
-      const oldPath = path.resolve(path.join(__dirname, '..', '..', assignment.submission_path));
+      const oldPath = publicUploadPathToFile(assignment.submission_path);
       if (oldPath.startsWith(uploadDir) && fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
     }
 
@@ -159,7 +157,7 @@ router.post('/payments/upload', upload.single('submission'), async (req, res, ne
     );
 
     if (assignment.submission_path) {
-      const oldPath = path.resolve(path.join(__dirname, '..', '..', assignment.submission_path));
+      const oldPath = publicUploadPathToFile(assignment.submission_path);
       if (oldPath.startsWith(uploadDir) && fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
     }
 

@@ -1,19 +1,17 @@
-\import express from 'express';
+import express from 'express';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { pool, query, transaction } from '../config/db.js';
+import { uploadPath } from '../config/paths.js';
 import { requireRole, executiveRoles } from '../middleware/auth.js';
-import { assignExistingTasksToUser, assignRequirementToScope, selectedSectionIds } from '../services/assignment-service.js';
+import { assignExistingTasksToUser, assignRequirementToScope, carryExistingTasksToSection, selectedSectionIds } from '../services/assignment-service.js';
 import { syncAllClearance, syncUserClearance } from '../services/clearance-service.js';
 import { buildPagination, getPagination, pageUrl } from '../services/pagination-service.js';
 import { hasAttemptedDashboardHighlightChanges, normalizeDashboardHighlights } from '../services/highlights-service.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const highlightsUploadDir = path.join(__dirname, '..', '..', 'uploads', 'highlights');
+const highlightsUploadDir = uploadPath('highlights');
 fs.mkdirSync(highlightsUploadDir, { recursive: true });
 
 const storage = multer.diskStorage({
@@ -235,11 +233,13 @@ router.get('/dashboard', async (req, res, next) => {
       sections = await query(
         `SELECT s.id, s.section_name,
            COALESCE(rep.full_name, 'No representative') AS representative,
+           COALESCE(rep.id, 0) AS representative_user_id,
            COUNT(DISTINCT st.id) AS member_count,
-           COUNT(CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
-           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN 1 ELSE 0 END), 0) AS money_paid,
+           COUNT(DISTINCT CASE WHEN r.requirement_type IN ('payment', 'fine') THEN ra.id END) AS money_total,
+           COUNT(DISTINCT CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN ra.id END) AS money_paid,
+           COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'paid' THEN r.amount ELSE 0 END), 0) AS money_collected,
            COALESCE(SUM(CASE WHEN r.requirement_type IN ('payment', 'fine') AND ra.status = 'unpaid' THEN r.amount ELSE 0 END), 0) AS unpaid_balance,
-           COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
+           COUNT(DISTINCT CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
            COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified,
            COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'submitted' THEN 1 ELSE 0 END), 0) AS pending_reviews,
            MAX(COALESCE(ra.reviewed_at, ra.submitted_at, ra.paid_at, ra.created_at, st.created_at)) AS last_updated
@@ -249,12 +249,24 @@ router.get('/dashboard', async (req, res, next) => {
          LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
          LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
          LEFT JOIN requirements r ON r.id = ra.requirement_id
-         GROUP BY s.id, s.section_name
+         GROUP BY s.id, s.section_name, reps.user_id, rep.id, rep.full_name
          ORDER BY s.section_name`
       );
     } catch (error) {
       console.error('Error fetching sections:', error);
       sections = [];
+    }
+
+    try {
+      const reps = await query(
+        `SELECT DISTINCT u.id, u.full_name FROM users u 
+         WHERE u.role IN ('rep', 'representative') 
+         ORDER BY u.full_name`
+      );
+      res.locals.availableReps = reps;
+    } catch (error) {
+      console.error('Error fetching available representatives:', error);
+      res.locals.availableReps = [];
     }
 
     try {
@@ -272,7 +284,7 @@ router.get('/dashboard', async (req, res, next) => {
       highlights = [];
     }
     
-    res.render('executive/dashboard', { title: 'Executive Board', active: 'dashboard', moneySummary, topSummary, sections, highlights });
+    res.render('executive/dashboard', { title: 'EXSOC Board', active: 'dashboard', moneySummary, topSummary, sections, highlights });
   } catch (error) {
     next(error);
   }
@@ -283,6 +295,7 @@ router.get('/sections', async (req, res, next) => {
     const sections = await query(
       `SELECT s.id, s.section_name, s.year_level,
          COALESCE(rep.full_name, 'No representative') AS representative,
+         COALESCE(rep.id, 0) AS representative_user_id,
          COUNT(DISTINCT st.id) AS member_count,
          COUNT(CASE WHEN r.requirement_type = 'requirement' THEN ra.id END) AS requirement_total,
          COALESCE(SUM(CASE WHEN r.requirement_type = 'requirement' AND ra.submission_status = 'verified' THEN 1 ELSE 0 END), 0) AS requirement_verified,
@@ -295,10 +308,30 @@ router.get('/sections', async (req, res, next) => {
        LEFT JOIN users st ON st.section_id = s.id AND st.role IN ('student', 'rep', 'representative')
        LEFT JOIN requirement_assignments ra ON ra.student_id = st.id
        LEFT JOIN requirements r ON r.id = ra.requirement_id
-       GROUP BY s.id, s.section_name, s.year_level, rep.full_name
+       GROUP BY s.id, s.section_name, s.year_level
        ORDER BY s.year_level, s.section_name`
     );
-    res.render('executive/sections', { title: 'Sections', active: 'sections', sections });
+
+    const availableReps = await query(
+      `SELECT DISTINCT u.id, u.full_name, u.section_id FROM users u 
+       WHERE u.role IN ('rep', 'representative') 
+       ORDER BY u.full_name`
+    );
+
+    // Fetch students for each section (potential candidates to promote)
+    const studentsBySectionId = {};
+    for (const section of sections) {
+      const students = await query(
+        `SELECT u.id, u.full_name, u.student_id
+         FROM users u
+         WHERE u.section_id = ? AND u.role = 'student'
+         ORDER BY u.full_name`,
+        [section.id]
+      );
+      studentsBySectionId[section.id] = students;
+    }
+
+    res.render('executive/sections', { title: 'Sections', active: 'sections', sections, availableReps, studentsBySectionId });
   } catch (error) {
     next(error);
   }
@@ -403,11 +436,18 @@ router.get('/students', async (req, res, next) => {
 async function renderTasks(req, res, next) {
   try {
     const sections = await query('SELECT id, section_name FROM sections ORDER BY section_name');
+    let requirements = [];
+    try {
+      requirements = await query('SELECT DISTINCT requirement_name FROM requirements ORDER BY requirement_name');
+    } catch (err) {
+      console.warn('Failed to fetch requirements:', err.message);
+    }
     const paginationInput = getPagination(req.query, { pageSize: 10 });
     const type = ['requirement', 'fine'].includes(String(req.query.type || '')) ? String(req.query.type) : '';
     const status = String(req.query.status || '');
     const due = String(req.query.due || '');
     const sectionId = intValue(req.query.section_id);
+    const requirementName = String(req.query.requirement_name || '').trim();
     const having = [];
     const where = [];
     const params = [];
@@ -416,6 +456,11 @@ async function renderTasks(req, res, next) {
     if (type) {
       where.push('r.requirement_type = ?');
       params.push(type);
+    }
+
+    if (requirementName) {
+      where.push('r.requirement_name = ?');
+      params.push(requirementName);
     }
 
     if (status === 'pending') {
@@ -474,8 +519,9 @@ async function renderTasks(req, res, next) {
       title: 'Tasks',
       active: 'tasks',
       sections,
+      requirements,
       tasks,
-      filters: { type, status, due, sectionId },
+      filters: { type, status, due, sectionId, requirementName },
       pagination: buildPagination(countRows[0]?.total, paginationInput),
       pageUrl: (page) => pageUrl(req, page)
     });
@@ -489,35 +535,6 @@ router.get('/task', (req, res) => res.redirect('/executive/tasks'));
 router.get('/requirements', (req, res) => res.redirect('/executive/tasks?type=requirement'));
 router.get('/payments', (req, res) => res.redirect('/executive/tasks?type=fine'));
 router.get('/fines', (req, res) => res.redirect('/executive/tasks?type=fine'));
-
-router.get('/student-actions', async (req, res, next) => {
-  try {
-    const userId = req.session.user.id;
-    const requirements = await query(
-      `SELECT ra.id AS assignment_id, ra.status AS payment_status, ra.submission_status,
-         ra.submission_path, ra.submission_note, ra.reviewed_note, ra.submitted_at, ra.reviewed_at,
-         r.requirement_name, r.description, r.amount, r.due_date
-       FROM requirement_assignments ra
-       JOIN requirements r ON r.id = ra.requirement_id
-       WHERE ra.student_id = ? AND r.requirement_type = 'requirement'
-       ORDER BY COALESCE(r.due_date, '9999-12-31'), r.created_at DESC`,
-      [userId]
-    );
-    const moneyTasks = await query(
-      `SELECT ra.id AS assignment_id, ra.status AS payment_status, ra.submission_status,
-         ra.submission_path, ra.submission_note, ra.reviewed_note, ra.submitted_at, ra.reviewed_at, ra.paid_at,
-         r.requirement_name, r.requirement_type, r.description, r.amount, r.due_date
-       FROM requirement_assignments ra
-       JOIN requirements r ON r.id = ra.requirement_id
-       WHERE ra.student_id = ? AND r.requirement_type IN ('payment', 'fine')
-       ORDER BY ra.status DESC, COALESCE(r.due_date, '9999-12-31'), r.created_at DESC`,
-      [userId]
-    );
-    res.render('executive/student-actions', { title: 'My Student Actions', active: 'student-actions', requirements, moneyTasks });
-  } catch (error) {
-    next(error);
-  }
-});
 
 // Accomplishments and Events routes consolidated to highlights
 // Landing content now uses landing_highlights table only
@@ -694,13 +711,13 @@ router.post('/actions', upload.any(), async (req, res, next) => {
       const dueDate = String(req.body.due_date || '').trim() || null;
       const sectionIds = await selectedSectionIds(req.body.section_ids);
 
-      if (!name || !['requirement', 'payment', 'fine'].includes(type) || amount < 0) {
+      if (!name || !['requirement', 'payment'].includes(type) || amount < 0) {
         req.flash('error', 'Enter a valid task.');
         return res.redirect(`/executive/${returnTo(req.body)}`);
       }
 
       if (type !== 'requirement' && amount <= 0) {
-        req.flash('error', `A valid amount (greater than 0) is required for ${type === 'payment' ? 'payments' : 'fines'}.`);
+        req.flash('error', `A valid amount (greater than 0) is required for payments.`);
         return res.redirect(`/executive/${returnTo(req.body)}`);
       }
 
@@ -826,11 +843,14 @@ router.post('/actions', upload.any(), async (req, res, next) => {
     }
 
     if (action === 'add_section') {
-      await pool.execute('INSERT INTO sections (section_name, year_level) VALUES (?, ?)', [
-        String(req.body.section_name || '').trim(),
-        intValue(req.body.year_level)
-      ]);
-      req.flash('success', 'Section added.');
+      await transaction(async (db) => {
+        const [result] = await db.execute('INSERT INTO sections (section_name, year_level) VALUES (?, ?)', [
+          String(req.body.section_name || '').trim(),
+          intValue(req.body.year_level)
+        ]);
+        await carryExistingTasksToSection(db, result.insertId);
+      });
+      req.flash('success', 'Section added. Existing tasks were carried over.');
       return res.redirect('/executive/sections');
     }
 
@@ -1015,6 +1035,80 @@ router.post('/actions', upload.any(), async (req, res, next) => {
         req.flash('error', 'Failed to delete accomplishment.');
         return res.redirect('/executive/accomplishments');
       }
+    }
+
+    if (action === 'assign_representative') {
+      const sectionId = intValue(req.body.section_id);
+      const userId = intValue(req.body.user_id);
+
+      if (!sectionId || !userId) {
+        req.flash('error', 'Invalid section or user.');
+        return res.redirect('/executive/sections');
+      }
+
+      try {
+        await transaction(async (db) => {
+          // Check if user exists
+          const [users] = await db.execute('SELECT id, role FROM users WHERE id = ?', [userId]);
+          if (!users.length) throw new Error('User not found.');
+
+          const userRole = users[0].role;
+
+          // Remove any existing representative from this section
+          const [existing] = await db.execute('SELECT user_id FROM representatives WHERE section_id = ?', [sectionId]);
+          for (const rep of existing) {
+            await db.execute("UPDATE users SET role = 'student' WHERE id = ? AND role IN ('rep', 'representative')", [rep.user_id]);
+          }
+
+          // Delete old representative assignments
+          await db.execute('DELETE FROM representatives WHERE section_id = ?', [sectionId]);
+
+          // Assign new representative (promote to representative if currently student)
+          await db.execute("UPDATE users SET role = 'representative', section_id = ? WHERE id = ?", [sectionId, userId]);
+          await db.execute('INSERT INTO representatives (user_id, section_id) VALUES (?, ?)', [userId, sectionId]);
+          
+          // Assign existing tasks to the new representative
+          await assignExistingTasksToUser(db, userId, sectionId);
+          await syncUserClearance(db, userId);
+        });
+
+        req.flash('success', 'Representative assigned successfully.');
+      } catch (error) {
+        console.error('Error assigning representative:', error);
+        req.flash('error', 'Failed to assign representative.');
+      }
+      return res.redirect('/executive/sections');
+    }
+
+    if (action === 'remove_representative') {
+      const sectionId = intValue(req.body.section_id);
+
+      if (!sectionId) {
+        req.flash('error', 'Invalid section.');
+        return res.redirect('/executive/sections');
+      }
+
+      try {
+        await transaction(async (db) => {
+          // Get current representative
+          const [reps] = await db.execute('SELECT user_id FROM representatives WHERE section_id = ?', [sectionId]);
+          
+          for (const rep of reps) {
+            // Change role back to student
+            await db.execute("UPDATE users SET role = 'student', section_id = NULL WHERE id = ?", [rep.user_id]);
+            await syncUserClearance(db, rep.user_id);
+          }
+
+          // Delete representative assignment
+          await db.execute('DELETE FROM representatives WHERE section_id = ?', [sectionId]);
+        });
+
+        req.flash('success', 'Representative removed successfully.');
+      } catch (error) {
+        console.error('Error removing representative:', error);
+        req.flash('error', 'Failed to remove representative.');
+      }
+      return res.redirect('/executive/sections');
     }
 
     req.flash('error', 'Unknown action.');

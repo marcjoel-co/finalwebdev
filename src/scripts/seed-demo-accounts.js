@@ -23,7 +23,7 @@ const users = [
   },
   {
     studentId: 'EXEC-001',
-    fullName: 'Default Executive',
+    fullName: 'Default EXSOC',
     email: 'executive@syncclear.local',
     password: executivePasswordHash,
     role: 'executive',
@@ -117,7 +117,7 @@ await transaction(async (db) => {
       await db.execute('INSERT INTO representatives (user_id, section_id) VALUES (?, ?)', [savedUser.id, savedUser.section_id]);
     }
 
-    // Executives/admins are not treated as students and don't get student task assignments.
+    // EXSOC/admin accounts are not treated as students and don't get student task assignments.
     if (savedUser.section_id && savedUser.role === 'student') {
       await assignExistingTasksToUser(db, savedUser.id, savedUser.section_id);
       await syncUserClearance(db, savedUser.id);
@@ -128,7 +128,7 @@ await transaction(async (db) => {
 await pool.end();
 
 console.log('Demo accounts are ready.');
-console.log('Executive: executive@syncclear.local / executive123');
+console.log('EXSOC: executive@syncclear.local / executive123');
 console.log('Admin: admin@syncclear.com / password123');
 console.log('Representative: rep1@syncclear.com / password123');
 console.log('Students: student1@syncclear.com, student2@syncclear.com / password123');

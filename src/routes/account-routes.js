@@ -1,14 +1,13 @@
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { pool, query } from '../config/db.js';
+import { publicUploadPathToFile, uploadPath } from '../config/paths.js';
 import { requireAuth } from '../middleware/auth.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const profileUploadDir = path.join(__dirname, '..', '..', 'uploads', 'profiles');
+const profileUploadDir = uploadPath('profiles');
 fs.mkdirSync(profileUploadDir, { recursive: true });
 
 const upload = multer({
@@ -39,11 +38,11 @@ function publicUploadPath(file, prefix, userId) {
 
 function deleteOldProfileFile(publicPath) {
   if (!publicPath) return;
-  const filePath = path.resolve(path.join(__dirname, '..', '..', publicPath));
+  const filePath = publicUploadPathToFile(publicPath);
   if (filePath.startsWith(profileUploadDir) && fs.existsSync(filePath)) fs.unlinkSync(filePath);
 }
 
-router.get('/profile', async (req, res, next) => {
+async function renderOwnProfile(req, res, next, options = {}) {
   try {
     const rows = await query(
       `SELECT u.id, u.student_id, u.full_name, u.email, u.role, u.section_id,
@@ -59,13 +58,27 @@ router.get('/profile', async (req, res, next) => {
       req.flash('error', 'Account not found.');
       return res.redirect('/');
     }
-    return res.render('account/profile', { title: 'My Profile', active: 'profile', account, isSelf: true });
+    return res.render('account/profile', {
+      title: options.title || 'My Profile',
+      active: 'profile',
+      account,
+      isSelf: true,
+      focusPassword: Boolean(options.focusPassword)
+    });
   } catch (error) {
     return next(error);
   }
+}
+
+router.get('/profile', async (req, res, next) => {
+  return renderOwnProfile(req, res, next);
 });
 
-router.get('/profile/:id', async (req, res, next) => {
+router.get('/profile/password', async (req, res, next) => {
+  return renderOwnProfile(req, res, next, { title: 'Change Password', focusPassword: true });
+});
+
+router.get('/profile/:id(\\d+)', async (req, res, next) => {
   const requestedId = Number.parseInt(req.params.id, 10) || 0;
   const viewer = req.session.user;
 
@@ -174,6 +187,51 @@ router.post('/profile', upload.fields([{ name: 'avatar', maxCount: 1 }, { name: 
     req.session.user.profileAccentColor = accentColor;
 
     req.flash('success', 'Profile updated.');
+    return res.redirect('/account/profile');
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/profile/password', async (req, res, next) => {
+  const userId = req.session.user.id;
+  const currentPassword = String(req.body.current_password || '');
+  const newPassword = String(req.body.new_password || '');
+  const confirmPassword = String(req.body.confirm_password || '');
+
+  try {
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      req.flash('error', 'Complete all password fields.');
+      return res.redirect('/account/profile');
+    }
+
+    if (newPassword.length < 8) {
+      req.flash('error', 'New password must be at least 8 characters.');
+      return res.redirect('/account/profile');
+    }
+
+    if (newPassword !== confirmPassword) {
+      req.flash('error', 'New passwords do not match.');
+      return res.redirect('/account/profile');
+    }
+
+    const [rows] = await pool.execute(`SELECT password FROM users WHERE id = ?`, [userId]);
+    const account = rows[0];
+    if (!account) {
+      req.flash('error', 'Account not found.');
+      return res.redirect('/');
+    }
+
+    const currentPasswordValid = await bcrypt.compare(currentPassword, account.password);
+    if (!currentPasswordValid) {
+      req.flash('error', 'Current password is incorrect.');
+      return res.redirect('/account/profile');
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.execute(`UPDATE users SET password = ? WHERE id = ?`, [passwordHash, userId]);
+
+    req.flash('success', 'Password updated.');
     return res.redirect('/account/profile');
   } catch (error) {
     return next(error);
